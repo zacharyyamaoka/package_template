@@ -1,0 +1,35 @@
+# Zach's standard software package (2026-12-10). Decisions: zach_brain "Standard Software Package Git Templates.md".
+#   new:    uvx copier copy --trust gh:zacharyyamaoka/package_template ~/<name>
+#   update: uvx copier update --trust      (inside the package; pulls template changes, keeps yours)
+_subdirectory: template
+_templates_suffix: .jinja
+_answers_file: .copier-answers.yml
+_tasks:
+  - "python3 tools/package_graph.py --write --roots .."
+
+name:
+  type: str
+  help: Repo and distribution name (kebab-case, e.g. source-highlighter)
+module:
+  type: str
+  help: Python import name
+  default: "{{ name | replace('-', '_') }}"
+one_line:
+  type: str
+  help: "The contract in one line: X in → Y out"
+summary:
+  type: str
+  help: Two or three sentences on what it is for
+  default: ""
+owner:
+  type: str
+  default: zacharyyamaoka
+author:
+  type: str
+  default: Zach Yamaoka
+languages:
+  type: str
+  help: Languages it ships (python first; C++/JS are later ports of the Python)
+  multiselect: true
+  choices: [python, js, cpp]
+  default: [python]

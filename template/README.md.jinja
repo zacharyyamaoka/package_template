@@ -1,0 +1,70 @@
+# {{ name }}
+
+<!-- WHY this README is light (Zach, 2026-12-10): it is the repo's map of content — what it is, how to start, where
+everything else lives. The depth lives in docs/ (single source of truth); the docs home includes the marked sections
+below verbatim (pymdownx.snippets), so they are written once. Headings are the package standard: keep them. -->
+
+<!-- --8<-- [start:overview] -->
+**{{ one_line }}**
+
+{{ summary }}
+
+📖 **[Docs](https://{{ owner }}.github.io/{{ name }}/)** · [Gallery](https://{{ owner }}.github.io/{{ name }}/gallery/) · [Contract](docs/explanation/contract.md) · [Decisions](docs/explanation/peps/index.md)
+<!-- --8<-- [end:overview] -->
+
+## Install
+
+<!-- --8<-- [start:install] -->
+```bash
+pip install "{{ name }} @ git+https://github.com/{{ owner }}/{{ name }}#subdirectory=python"
+```
+<!-- --8<-- [end:install] -->
+
+## Quick start
+
+<!-- --8<-- [start:quickstart] -->
+```python
+import {{ module }}
+
+print({{ module }}.hello("world"))
+```
+<!-- --8<-- [end:quickstart] -->
+
+## Scope
+
+<!-- --8<-- [start:scope] -->
+**In scope:**
+- TODO: the one job, in a line or two.
+
+**Out of scope, and where to look instead:**
+- TODO: what callers do themselves, with a link to the package that does it.
+<!-- --8<-- [end:scope] -->
+
+## Docs
+
+<!-- --8<-- [start:docs-map] -->
+| | |
+|---|---|
+| [Tutorial](docs/tutorial/index.md) | learn it by doing, simple → complex (the gallery, in order) |
+| [How-to](docs/how-to/index.md) | recipes for one goal each |
+| [Reference](docs/reference/index.md) | the API, generated from the code |
+| [Explanation](docs/explanation/index.md) | why: the [contract](docs/explanation/contract.md), the [decisions](docs/explanation/peps/index.md) |
+<!-- --8<-- [end:docs-map] -->
+
+## Built on
+
+<!-- --8<-- [start:built-on] -->
+<!-- package-graph:built-on — generated from package.toml by tools/package_graph.py; edit package.toml -->
+<!-- /package-graph:built-on -->
+<!-- --8<-- [end:built-on] -->
+
+## Used by
+
+<!-- --8<-- [start:used-by] -->
+<!-- package-graph:used-by — generated from the other packages' built_on by tools/package_graph.py; never hand-edit -->
+<!-- /package-graph:used-by -->
+<!-- --8<-- [end:used-by] -->
+
+## License
+
+MIT

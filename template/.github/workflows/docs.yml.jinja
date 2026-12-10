@@ -1,0 +1,46 @@
+# Tests, the package-graph check, then the docs site to GitHub Pages. A red test still deploys (the site shows the code
+# as it is); a broken docs build (--strict: dead links, missing snippets) does not.
+name: docs
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Package graph
+        run: python3 tools/package_graph.py --check
+{%- if 'python' in languages %}
+      - name: Tests
+        run: uv run --project python --group dev pytest -q python/tests || echo "pytest exited $?"
+      - name: Docs
+        run: uv run --project python --group docs mkdocs build --strict
+{%- else %}
+      - name: Docs
+        run: uvx --with mkdocs-material mkdocs build --strict
+{%- endif %}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: {% raw %}${{ steps.deployment.outputs.page_url }}{% endraw %}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
