@@ -43,6 +43,16 @@ def test_generated_packages_pass_their_own_checks(tmp_path):
         assert tests.returncode == 0, tests.stdout + tests.stderr
         docs = run(package, "uv", "run", "--project", "python", "--group", "docs", "mkdocs", "build", "--strict")
         assert docs.returncode == 0, docs.stdout[-2000:] + docs.stderr[-2000:]
+    decisions = Path.home() / "zach_brain" / "Settings" / "Scripts" / "decisions.py"
+    for package in (first, second):
+        agents = (package / "AGENTS.md").read_text(encoding="utf-8")
+        assert "<!-- decisions:begin -->" in agents, "the decisions block is generated into AGENTS.md"
+        if decisions.exists():
+            lint = run(package, "python3", str(decisions), "check", str(package))
+            assert lint.returncode == 0, lint.stdout + lint.stderr
+        site = (package / "site" / "peps" / "index.html").read_text(encoding="utf-8")
+        assert "0001" in site and "follows the package standard" in site, "the Decisions page lists the records"
+    assert "0001 · pkg-a follows the package standard" in (first / "README.md").read_text(encoding="utf-8")
     used_by = (first / "README.md").read_text(encoding="utf-8").split("## Used by")[1]
     assert "pkg-b" in used_by and "the shouting" in used_by, "Used by is the reverse of the other package's built_on"
 

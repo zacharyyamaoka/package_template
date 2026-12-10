@@ -10,7 +10,7 @@ below verbatim (pymdownx.snippets), so they are written once. Headings are the p
 
 {{ summary }}
 
-📖 **[Docs](https://{{ owner }}.github.io/{{ name }}/)** · [Gallery](https://{{ owner }}.github.io/{{ name }}/gallery/) · [Contract](https://{{ owner }}.github.io/{{ name }}/explanation/contract/) · [Decisions](https://{{ owner }}.github.io/{{ name }}/explanation/peps/)
+📖 **[Docs](https://{{ owner }}.github.io/{{ name }}/)** · [Gallery](https://{{ owner }}.github.io/{{ name }}/gallery/) · [Contract](https://{{ owner }}.github.io/{{ name }}/explanation/contract/) · [Decisions](https://{{ owner }}.github.io/{{ name }}/peps/)
 <!-- --8<-- [end:overview] -->
 
 ## Install
@@ -51,8 +51,16 @@ print({{ module }}.hello("world"))
 | [Tutorial](https://{{ owner }}.github.io/{{ name }}/tutorial/) | learn it by doing, simple → complex (the gallery, in order) |
 | [How-to](https://{{ owner }}.github.io/{{ name }}/how-to/) | recipes for one goal each |
 | [Reference](https://{{ owner }}.github.io/{{ name }}/reference/) | the API, generated from the code |
-| [Explanation](https://{{ owner }}.github.io/{{ name }}/explanation/) | why: the [contract](https://{{ owner }}.github.io/{{ name }}/explanation/contract/), the [decisions](https://{{ owner }}.github.io/{{ name }}/explanation/peps/) |
+| [Explanation](https://{{ owner }}.github.io/{{ name }}/explanation/) | why: the [contract](https://{{ owner }}.github.io/{{ name }}/explanation/contract/), the [decisions](https://{{ owner }}.github.io/{{ name }}/peps/) |
 <!-- --8<-- [end:docs-map] -->
+
+## Decisions
+
+One record per real decision, in [`docs/peps/`](docs/peps/) (newest first; all of them on the
+[docs site](https://{{ owner }}.github.io/{{ name }}/peps/)).
+
+<!-- package-graph:decisions — generated from docs/peps frontmatter by tools/package_graph.py -->
+<!-- /package-graph:decisions -->
 
 ## Built on
 

@@ -6,7 +6,8 @@ template changes). Its shape is the contract between packages, so keep it:
 - **README is the map, docs/ is the content.** README sections between `--8<-- [start:x]` / `[end:x]` markers are
   included into the docs home verbatim; write them once, in the README. Everything deeper goes in docs/.
 - **docs/ has four kinds** (Diátaxis): tutorial/ (learning, simple → complex), how-to/ (one goal each), reference/
-  (generated from docstrings — write docstrings, not pages), explanation/ (contract.md, peps/, why). Plus the gallery,
+  (generated from docstrings — write docstrings, not pages), explanation/ (contract.md, why). Decisions are
+  docs/peps/NNNN-slug.md, shown under the Explanation tab (see the "Record decisions" block below). Plus the gallery,
   built from `python/examples/plot_NN_*.py`, run on every docs build.
 - **Languages are top-level lanes:** python/ first (src/, tests/, examples/). js/ and cpp/ are later ports of the
   Python, which stays the readable source of truth.

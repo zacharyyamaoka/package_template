@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write (or check) the README's generated "Built on" and "Used by" tables.
+"""Write (or check) the README's generated "Built on", "Used by" and "Decisions" sections.
 
     python3 tools/package_graph.py --write --roots ~      # regenerate both from package.toml files under ~/*/
     python3 tools/package_graph.py --check                # CI: Built on matches package.toml, one_line is in README
@@ -19,7 +19,7 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-MARKER = re.compile(r"(<!-- package-graph:(?P<key>built-on|used-by)[^>]*-->\n)(?P<body>.*?)(<!-- /package-graph:(?P=key) -->)", re.S)
+MARKER = re.compile(r"(<!-- package-graph:(?P<key>built-on|used-by|decisions)[^>]*-->\n)(?P<body>.*?)(<!-- /package-graph:(?P=key) -->)", re.S)
 
 
 def load(path: Path) -> dict:
@@ -68,6 +68,19 @@ def used_by_table(name: str, roots: list[Path]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def decisions_list(limit: int = 3) -> str:
+    folder = REPO / "docs" / "peps"
+    found = []
+    for path in sorted(folder.glob("[0-9][0-9][0-9][0-9]-*.md")) if folder.is_dir() else []:
+        head = path.read_text(encoding="utf-8").split("---", 2)
+        meta = dict(re.findall(r'^(\w+):[ \t]*"?(.*?)"?[ \t]*$', head[1], re.M)) if len(head) == 3 else {}
+        found.append((meta.get("date", ""), meta.get("id", path.name[:4]), meta.get("title") or path.stem[5:], meta.get("status", ""), path.name))
+    if not found:
+        return "_No decisions recorded yet._\n"
+    newest = sorted(found, reverse=True)[:limit]
+    return "".join(f"- [{number} · {title}](docs/peps/{name}) — {status}, {date}\n" for date, number, title, status, name in newest)
+
+
 def render(readme: str, tables: dict[str, str]) -> str:
     def swap(match: re.Match) -> str:
         key = match.group("key")
@@ -87,15 +100,17 @@ def main() -> int:
     readme = readme_path.read_text(encoding="utf-8")
     found = {match.group("key") for match in MARKER.finditer(readme)}
     problems = [f"README is missing the {key} markers" for key in ("built-on", "used-by") if key not in found]
-    tables = {"built-on": built_on_table(package)}
+    tables = {"built-on": built_on_table(package), "decisions": decisions_list()}
     if args.roots:
         tables["used-by"] = used_by_table(package["name"], args.roots)
     if args.write:
         readme_path.write_text(render(readme, tables), encoding="utf-8")
-        print(f"wrote {readme_path.name}: built-on" + (", used-by" if args.roots else ""))
+        print(f"wrote {readme_path.name}: built-on, decisions" + (", used-by" if args.roots else ""))
     if args.check:
         if render(readme, {"built-on": tables["built-on"]}) != readme:
             problems.append("README Built on differs from package.toml: run tools/package_graph.py --write")
+        if render(readme, {"decisions": tables["decisions"]}) != readme:
+            problems.append("README Decisions differs from docs/peps: run tools/package_graph.py --write")
         if package["one_line"] not in readme:
             problems.append("README does not contain package.toml's one_line")
         for problem in problems:
