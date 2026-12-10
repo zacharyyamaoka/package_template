@@ -24,9 +24,9 @@ jobs:
         run: python3 tools/package_graph.py --check
 {%- if 'python' in languages %}
       - name: Tests
-        run: uv run --project python --group dev pytest -q python/tests || echo "pytest exited $?"
+        run: uv run --project {{ py or '.' }} --group dev pytest -q {{ py }}tests || echo "pytest exited $?"
       - name: Docs
-        run: uv run --project python --group docs mkdocs build --strict
+        run: uv run --project {{ py or '.' }} --group docs mkdocs build --strict
 {%- else %}
       - name: Docs
         run: uvx --with mkdocs-material mkdocs build --strict

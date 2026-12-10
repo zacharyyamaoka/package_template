@@ -17,7 +17,7 @@ below verbatim (pymdownx.snippets), so they are written once. Headings are the p
 
 <!-- --8<-- [start:install] -->
 ```bash
-pip install "{{ name }} @ git+https://github.com/{{ owner }}/{{ name }}#subdirectory=python"
+pip install "{{ name }} @ git+https://github.com/{{ owner }}/{{ name }}{{ '#subdirectory=python' if lanes else '' }}"
 ```
 <!-- --8<-- [end:install] -->
 

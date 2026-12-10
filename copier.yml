@@ -36,7 +36,18 @@ author:
   default: Zach Yamaoka
 languages:
   type: str
-  help: Languages it ships (python first; C++/JS are later ports of the Python)
+  help: Languages it ships. One = files at the root (src/ tests/ examples/); more = a folder per language (python/ js/ cpp/)
   multiselect: true
   choices: [python, js, cpp]
   default: [python]
+
+# WHY computed, not asked (Zach, 2026-12-10): "by default for single language lets not have the python top level
+# folder … when you make a new package you can like enable multi language". Ticking a second language IS enabling it.
+lanes:
+  type: bool
+  default: "{{ languages | length > 1 }}"
+  when: false
+py:
+  type: str
+  default: "{{ 'python/' if lanes else '' }}"
+  when: false

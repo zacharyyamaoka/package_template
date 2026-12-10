@@ -8,11 +8,16 @@ template changes). Its shape is the contract between packages, so keep it:
 - **docs/ has four kinds** (Diátaxis): tutorial/ (learning, simple → complex), how-to/ (one goal each), reference/
   (generated from docstrings — write docstrings, not pages), explanation/ (contract.md, why). Decisions are
   docs/peps/NNNN-slug.md, shown under the Explanation tab (see the "Record decisions" block below). Plus the gallery,
-  built from `python/examples/plot_NN_*.py`, run on every docs build.
+  built from `{{ py }}examples/plot_NN_*.py`, run on every docs build.
+{%- if lanes %}
 - **Languages are top-level lanes:** python/ first (src/, tests/, examples/). js/ and cpp/ are later ports of the
   Python, which stays the readable source of truth.
+{%- else %}
+- **One language, so its files sit at the root:** src/, tests/, examples/, pyproject.toml. A second language
+  (`copier update`, answer `languages` again) moves Python into python/ beside js/ or cpp/.
+{%- endif %}
 - **package.toml holds facts about this package only.** Built on is generated from it; Used by is generated from the
   other packages' built_on (`python3 tools/package_graph.py --write --roots ~`). Never hand-edit either table.
 - **Reports** (HTML about work done) go in reports/, never docs/.
 
-Run: `uv run --project python --group dev pytest -q python/tests` · docs: `uv run --project python --group docs mkdocs serve`
+Run: `uv run --project {{ py or '.' }} --group dev pytest -q {{ py }}tests` · docs: `uv run --project {{ py or '.' }} --group docs mkdocs serve`

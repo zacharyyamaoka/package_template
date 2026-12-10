@@ -40,12 +40,12 @@ plugins:
   - search
 {%- if 'python' in languages %}
   - gallery:
-      examples_dirs: python/examples
+      examples_dirs: {{ py }}examples
       gallery_dirs: docs/gallery
       download_all_examples: false   # WHY: mkdocs-gallery 0.10.4 zips notebooks it never wrote and the build dies
   - mkdocstrings:
       handlers:
         python:
-          paths: [python/src]
+          paths: [{{ py }}src]
           options: {show_source: true, members_order: source, docstring_section_style: list}
 {%- endif %}

@@ -35,13 +35,18 @@ def test_generated_packages_pass_their_own_checks(tmp_path):
                     '\n[[built_on]]\nname = "pkg-a"\nkind = "ours"\nfor = "the shouting"\n')
     assert (first / "js" / "package.json").exists() and not (second / "js").exists()
     assert not (first / "cpp").exists(), "a lane that was not asked for is not rendered"
+    # WHY (Zach, 2026-12-10): one language = files at the root; a second language turns on the python/ js/ lanes.
+    assert (first / "python" / "src" / "pkg_a").is_dir() and not (first / "src").exists()
+    assert (second / "src" / "pkg_b").is_dir() and not (second / "python").exists()
+    assert not any(path.is_symlink() for path in second.rglob("*")), "the template's links become real files"
     for package in (first, second):
+        project = "python" if (package / "python").is_dir() else "."
         assert run(package, "python3", "tools/package_graph.py", "--write", "--roots", str(tmp_path)).returncode == 0
         graph = run(package, "python3", "tools/package_graph.py", "--check")
         assert graph.returncode == 0, graph.stderr
-        tests = run(package, "uv", "run", "--project", "python", "--group", "dev", "pytest", "-q", "python/tests")
+        tests = run(package, "uv", "run", "--project", project, "--group", "dev", "pytest", "-q", f"{project}/tests")
         assert tests.returncode == 0, tests.stdout + tests.stderr
-        docs = run(package, "uv", "run", "--project", "python", "--group", "docs", "mkdocs", "build", "--strict")
+        docs = run(package, "uv", "run", "--project", project, "--group", "docs", "mkdocs", "build", "--strict")
         assert docs.returncode == 0, docs.stdout[-2000:] + docs.stderr[-2000:]
     decisions = Path.home() / "zach_brain" / "Settings" / "Scripts" / "decisions.py"
     for package in (first, second):
