@@ -1,0 +1,37 @@
+# System
+
+A driver is a burger: robot_models' contract on top, the driver in the middle, and two interchangeable backends under
+it. The real device runs its own firmware; the firmware twin runs a copy of that software over robot_models' physics
+models, never physics of its own.
+
+<!-- --8<-- [start:diagram] -->
+```mermaid
+flowchart TB
+  contract["robot_models contract: {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} outside<br/>part.py (like_keras wraps this, rung D3)"]
+  driver["driver.py: one API, open_driver(backend)<br/>messages.py: robot_msgs ⇄ driver types"]
+  real["real.py: the device through the vendor SDK"]
+  twin["firmware_twin.py: the device's software<br/>pure step(state, command) → (state, reply)"]
+  models["robot_models physics models<br/>{{ 'model= RigidJointModel' if contract == 'servo' else 'model= IdealCamera optics · scene= what is in front of the lens' }}"]
+  contract --> driver
+  driver --> real
+  driver --> twin
+  twin --> models
+  discovery["discovery.py: MATCHES → DeviceAddress"] -.-> real
+  dx["diagnostics.py + robotdx/: RobotDx plugin (rung D4)"] -.-> discovery
+  replay["replay.py: a real session replayed on the twin (rung D2)"] -.-> twin
+```
+<!-- --8<-- [end:diagram] -->
+
+## The parts
+
+| Part | Job | Code |
+|---|---|---|
+| Contract outside | robot_models' {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} calls over either backend; its conformance suite runs unchanged in the tests | `src/{{ module }}/part.py` |
+| Driver | one API, `backend="real"` or `"firmware_twin"`, both with the same replies and refusals | `src/{{ module }}/driver.py` |
+| Messages | robot_msgs ⇄ the driver's own types, pure, round-trip exact | `src/{{ module }}/messages.py` |
+| Real backend | the vendor SDK, imported lazily | `src/{{ module }}/real.py` |
+| Firmware twin | what runs ON the device: conf table, mode machine, {{ 'position loop, watchdog' if contract == 'servo' else 'exposure and gain applied to pixels' }}; a frozen state and a pure step | `src/{{ module }}/firmware_twin.py` |
+| Model | the one physics plug: {{ '`model=`, a robot_models joint model' if contract == 'servo' else '`model=` the optics and sensor, `scene=` what is in front of the lens' }} | `src/{{ module }}/model.py` |
+| Discovery | which devices it claims, which are plugged in, as `DeviceAddress` | `src/{{ module }}/discovery.py` |
+| Replay | a recorded real session on the twin: every accept / reject / clamp compared | `src/{{ module }}/replay.py` |
+| Diagnostics | the RobotDx plugin and its declaration | `src/{{ module }}/diagnostics.py`, `robotdx/{{ module }}.toml` |

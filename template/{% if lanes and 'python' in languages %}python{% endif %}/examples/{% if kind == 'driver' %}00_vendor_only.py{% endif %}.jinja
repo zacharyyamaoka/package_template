@@ -1,0 +1,19 @@
+"""
+D0 · The vendor SDK alone
+=========================
+
+Success ladder rung D0: talk to the device with its vendor SDK and nothing of ours, so every later rung has a
+known-good baseline. Not run by the docs build (only ``plot_*`` files are) and never by the tests: it needs the real
+device. Status: not started.
+
+TODO: list the devices, read one setting, write it, read it back, take one sample, with the SDK's own calls only.
+"""
+
+{% if vendor_import -%}
+import {{ vendor_import }}
+
+print("{{ vendor_import }}", getattr({{ vendor_import }}, "__version__", "(no __version__)"))
+raise SystemExit("TODO: D0 with {{ vendor_import }}'s own calls (see the docstring)")
+{%- else -%}
+raise SystemExit("no vendor SDK declared: answer `vendor_sdk` (uvx copier update --trust), then write D0 with it")
+{%- endif %}

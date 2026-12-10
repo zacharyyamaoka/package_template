@@ -17,6 +17,8 @@ Inside a package, `uvx copier update --trust` pulls template changes and keeps t
 | Docs site | MkDocs Material, tabs per kind of doc + gallery | migrate to Zensical once it is out of beta and runs plugins |
 | Single source | README sections are snippets the docs home includes | written once |
 | Graph | package.toml `built_on`; Used by inverted by tools/package_graph.py | never hand-kept |
+| Kind | `library` (default) or `driver`: a hardware driver with discovery, messages, a firmware twin over a robot_models model, a lazy real backend, the robot_models part, replay, RobotDx diagnostics and the D0-D4 success ladder (`contract`: servo / camera_rgbd; `vendor_sdk`: the pinned `real` extra) | Zach, Daily Note 2026-12-10: "we want each driver to basically base the same things"; robot_models' conformance suite runs in every generated driver's tests |
 
 `tests/test_template.py` renders the template into a temp dir and runs the generated package's tests, graph check and
-strict docs build.
+strict docs build;
+`tests/test_driver_kind.py` renders both driver contracts, runs their tests, and checks a twin that drops commands goes red.

@@ -1,0 +1,43 @@
+---
+type: decision
+id: "0002"
+title: "The twin is a firmware twin; its physics is a robot_models model"
+package: {{ name }}
+status: accepted
+date: {{ '%Y-%m-%d' | strftime }}
+decided_by: Zach
+supersedes:
+superseded_by:
+related: ["[[0001-adopt-the-package-standard]]"]
+tags: [decision]
+---
+
+# 0002 · The twin is a firmware twin; its physics is a robot_models model
+
+## Context
+
+The drivers' pass 2 (2026-12-10): driver_moteus, driver_realsense and driver_obsbot each grew a simulated device, and
+converged on one shape. Zach: "agreed its a firmware twin thats the precise name for this"; of the physics behind a
+twin: "it belongs to robot models"; and at 16:00, "a twin copies software, a model approximates physics". He also
+asked that the contract be data: "we want to follow like functional programming so really the contract than is just
+like the data types that the driver needs to accept and produce".
+
+## Options
+
+- **A simulator in the driver** (the device and its world in one class). Lost: every driver grows its own physics, and
+  the device's rules hide in mutable fields that a replay or a planner cannot hold or branch.
+- **A firmware twin with a pure core, physics plugged in from robot_models** (chosen).
+
+## Decision
+
+`firmware_twin.py` copies what runs ON the device (its conf table and refusals, its modes, its loops) as a frozen
+`FirmwareState` and a pure `step(state, command) -> (state, reply)`, with a thin mutable shell. The world it acts on is
+a **model** from robot_models, plugged in through `model.py` ({{ '`model=`: `RigidJointModel` by default' if contract == 'servo' else '`model=` the optics and sensor, `scene=` what is in front of the lens' }}).
+The driver implements no physics.
+
+## Consequences
+
+- A recorded real session replays on the twin step for step (`replay.py`, rung D2): only accept / reject / clamp and
+  reads are compared, never physics.
+- robot_models' conformance suite runs unchanged on `part.py` over the twin.
+- New physics (a MuJoCo joint or scene, identified friction) is robot_models work, never driver work.

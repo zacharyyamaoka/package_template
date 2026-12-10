@@ -1,0 +1,40 @@
+"""
+The firmware twin, no hardware
+==============================
+
+{% if contract == 'servo' -%}
+The board's own position loop over robot_models' joint model: command a step, watch the joint follow at no more than
+``max_velocity``, then see the table clamp a write.
+{%- else -%}
+The camera's own option table over robot_models' ideal camera: snap a write, refuse one, and see exposure reach the
+pixels.
+{%- endif %}
+"""
+
+from {{ module }}.driver import open_driver
+{%- if contract == 'servo' %}
+from {{ module }}.types import Position
+
+servo = open_driver("firmware_twin")
+for tick in range(1, 31):
+    servo.send(Position(0.5))
+    servo.advance(0.01)
+    if tick % 5 == 0:
+        feedback = servo.query()
+        print(f"t={tick * 10:3d} ms  joint {feedback.position_rad:+.3f} rad  torque {feedback.torque_nm:+.3f} N.m")
+
+print("max_torque 99 N.m is held as", servo.conf_set("max_torque", 99.0), "N.m")
+{%- else %}
+from {{ module }}.conf_table import ConfError
+
+camera = open_driver("firmware_twin")
+print("exposure 2003 us is held as", camera.conf_set("exposure_us", 2003), "us")
+try:
+    camera.conf_set("exposure_us", 1_000_000)
+except ConfError as refusal:
+    print("refused:", refusal)
+for exposure_us in (1000, 2000, 4000):
+    camera.conf_set("exposure_us", exposure_us)
+    frame = camera.capture()
+    print(f"exposure {exposure_us:5d} us -> mean level {frame.rgb.mean():6.1f}, depth {frame.depth_m.mean():.2f} m")
+{%- endif %}

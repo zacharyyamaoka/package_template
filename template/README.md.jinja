@@ -24,25 +24,84 @@ pip install "{{ name }} @ git+https://github.com/{{ owner }}/{{ name }}{{ '#subd
 ## Quick start
 
 <!-- --8<-- [start:quickstart] -->
+{%- if kind == 'driver' and contract == 'servo' %}
+No hardware and no vendor SDK needed: the firmware twin runs the board's own loop over robot_models' joint model.
+
+```python
+from {{ module }}.driver import open_driver
+from {{ module }}.types import Position
+
+servo = open_driver("firmware_twin")       # or open_driver("real"): the same calls
+for _ in range(100):                       # 1 s: a command every 10 ms keeps the board's watchdog fed
+    servo.send(Position(0.5))
+    servo.advance(0.01)
+print(f"joint at {servo.query().position_rad:.3f} rad")
+print("max_torque 99 is held as", servo.conf_set("max_torque", 99.0))   # the board clamps
+```
+{%- elif kind == 'driver' %}
+No hardware and no vendor SDK needed: the firmware twin runs the camera's option table over robot_models' camera.
+
+```python
+from {{ module }}.driver import open_driver
+
+camera = open_driver("firmware_twin")      # or open_driver("real"): the same calls
+print("exposure 2003 us is held as", camera.conf_set("exposure_us", 2003))   # the camera snaps to its grid
+frame = camera.capture()
+print(frame.rgb.shape, frame.depth_m.shape, f"mean level {frame.rgb.mean():.1f}")
+```
+{%- else %}
 ```python
 import {{ module }}
 
 print({{ module }}.hello("world"))
 ```
+{%- endif %}
 <!-- --8<-- [end:quickstart] -->
 
 ## Scope
 
 <!-- --8<-- [start:scope] -->
 **In scope:**
+{%- if kind == 'driver' %}
+
+- One {{ 'servo' if contract == 'servo' else 'RGBD camera' }} driver: discover it, talk to it through its vendor SDK, and a firmware twin that answers as
+  it does (accept / reject / clamp); robot_models' {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} outside over either; its RobotDx plugin.
+
+**Out of scope, and where to look instead:**
+
+- Physics: robot_models' models ({{ '`RigidJointModel`' if contract == 'servo' else '`IdealCamera`' }}), plugged in as `model=`{{ ' / `scene=`' if contract == 'camera_rgbd' else '' }}.
+- The running component and transport: like_keras wraps `part.py` (rung D3); this package never imports it.
+{%- else %}
 
 - TODO: the one job, in a line or two.
 
 **Out of scope, and where to look instead:**
 
 - TODO: what callers do themselves, with a link to the package that does it.
+{%- endif %}
 <!-- --8<-- [end:scope] -->
 
+{% if kind == 'driver' -%}
+## Success ladder
+
+<!-- --8<-- [start:ladder] -->
+Each rung's oracle is never this package's own code. Order from Zach's daily note, 2026-12-10 ("So we build this first
+as robotdx builds ontop of that").
+
+| Rung | What passes | Oracle | Status |
+|---|---|---|---|
+| D0 vendor only | `examples/00_vendor_only.py`: the vendor SDK alone, none of our code | the device, through its SDK | not started |
+| D1 our driver | the real backend reads what the vendor tool reads; robot_msgs <-> driver types and back, exactly (`tests/test_messages.py`) | the vendor tool; robot_msgs types | not started on hardware; the pure round trips are green |
+| D2 firmware twin | replay a recorded real session (`replay.py`): every accept / reject / clamp identical | the real device's recorded replies | not started: no real recording yet. The harness is green on an example session written from the table (`tests/data/conf_session.jsonl`), and robot_models' conformance suite passes on the twin (`tests/test_robot_models_contract.py`) |
+| D3 like_keras component | like_keras wraps `part.py` and passes its component gates | like_keras | not started |
+| D4 RobotDx | plug it in and every tab fills (State, Config, Log, Utilities) | the RobotDx page | not started: `robotdx/{{ module }}.toml` declared but disabled; `describe` / `diagnose` tested passively |
+<!-- --8<-- [end:ladder] -->
+
+**Left:** the real backend (`real.py` is TODO over the vendor SDK); the device's real conf table and USB ids
+(`types.py`, `discovery.py`); a real recorded session for D2; the dora wrapper, gateway and CLI (not in this
+template); the RobotDx actions (the vendor's debugging window).
+
+{% endif -%}
 ## Docs
 
 <!-- --8<-- [start:docs-map] -->
