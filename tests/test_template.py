@@ -6,7 +6,9 @@ its tests, the package-graph check (Built on and Used by both ways), and a --str
 
 from __future__ import annotations
 
+import html
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -61,8 +63,10 @@ def test_generated_packages_pass_their_own_checks(tmp_path):
     for package, module in ((first, "pkg_a"), (second, "pkg_b")):
         site = package / "site"
         model = (site / "explanation" / "domain-model" / "index.html").read_text(encoding="utf-8")
-        assert "hello(name: str) -&gt; str" in model and 'class="mermaid"' in model and "classDiagram" in model, \
-            "the domain model is generated from the code, as pseudocode and as blocks"
+        text = html.unescape(re.sub(r"<[^>]+>", "", model))
+        assert "def hello(name: str) -> str: ..." in text and 'class="mermaid"' in model and "classDiagram" in model, \
+            "the domain model is generated from the code, as Python stubs and as blocks"
+        assert "language-python" in model or 'class="highlight"' in model, "the Python stubs are syntax-highlighted"
         home = (site / "index.html").read_text(encoding="utf-8")
         assert 'class="hero"' in home and 'class="mermaid"' in home, "the home page leads with a picture (system diagram)"
         assert "panzoom-box" in home, "diagrams and images can be opened full screen and zoomed"
