@@ -26,7 +26,10 @@ template changes). Its shape is the contract between packages, so keep it:
     it true. It is also the home hero until a video replaces it.
   - **explanation/domain-model.md:** generated from the code (types, fields, functions as pseudocode + a block
     diagram). Add a few lines on what the types mean; never hand-copy the types.
-  - **Gallery examples** that make something visual should show it (a figure, an image), not only print text.
+  - **Every gallery example draws a picture of its real result** (the package's own image output, or a matplotlib
+    figure of the real values it printed; 16:10, large text, so it reads as a card). One that only prints fails
+    `mkdocs build --strict` (tools/mkdocs_hooks/gallery_cards.py names it). Look at gallery/ as a reader would
+    before calling docs done: every card a sensible picture, titles readable.
   - How-to pages: a screenshot or diagram of the result beside the steps. Every picture shows the REAL thing (a
     captured run, real output); never a mock-up presented as the product.
 - **Reports** (HTML about work done) go in reports/, never docs/.
