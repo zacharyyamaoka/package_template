@@ -58,6 +58,16 @@ def test_generated_packages_pass_their_own_checks(tmp_path):
         site = (package / "site" / "peps" / "index.html").read_text(encoding="utf-8")
         assert "0001" in site and "follows the package standard" in site, "the Decisions page lists the records"
     assert "0001 · pkg-a follows the package standard" in (first / "README.md").read_text(encoding="utf-8")
+    for package, module in ((first, "pkg_a"), (second, "pkg_b")):
+        site = package / "site"
+        model = (site / "explanation" / "domain-model" / "index.html").read_text(encoding="utf-8")
+        assert "hello(name: str) -&gt; str" in model and 'class="mermaid"' in model and "classDiagram" in model, \
+            "the domain model is generated from the code, as pseudocode and as blocks"
+        home = (site / "index.html").read_text(encoding="utf-8")
+        assert 'class="hero"' in home and 'class="mermaid"' in home, "the home page leads with a picture (system diagram)"
+        assert "stylesheets/extra.css" in home and (site / "stylesheets" / "extra.css").exists()
+        assert "--md-code-bg-color" in (site / "stylesheets" / "extra.css").read_text(encoding="utf-8"), \
+            "gallery output uses Material's code colours (readable in dark mode)"
     used_by = (first / "README.md").read_text(encoding="utf-8").split("## Used by")[1]
     assert "pkg-b" in used_by and "the shouting" in used_by, "Used by is the reverse of the other package's built_on"
 
