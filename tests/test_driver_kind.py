@@ -9,7 +9,9 @@ The shape (each piece is in all three real drivers):
 - discovery.py: MATCHES + discover() over robot_msgs DeviceAddress (USB, Ethernet, CAN, serial: not USB-only)
 - messages.py: robot_msgs <-> vendor types and back, pure functions (rung D1)
 - firmware_twin.py: frozen FirmwareState + a pure step(state, command) -> (state, reply); what runs ON the device
-- plant.py: the one physics plug; the physics is robot_models', never the driver's
+- model.py: the one physics plug (`model=`, cameras also `scene=`); the physics is a robot_models model, never the driver's.
+  WHY (Zach, 2026-12-10 16:00): "a twin copies software, a model approximates physics" - Plant -> Model, RigidJointPlant
+  -> RigidJointModel.
 - real.py: the vendor SDK, imported lazily (the package imports with no SDK installed)
 - driver.py: one API, backend "real" | "firmware_twin"
 - part.py: the robot_models contract outside (SERVO or CAMERA_RGBD) over any backend, so like_keras wraps it
@@ -31,7 +33,7 @@ from pathlib import Path
 import pytest
 
 TEMPLATE = Path(__file__).resolve().parents[1]
-SHARED = ("discovery", "messages", "firmware_twin", "plant", "real", "driver", "part", "replay", "diagnostics")
+SHARED = ("discovery", "messages", "firmware_twin", "model", "real", "driver", "part", "replay", "diagnostics")
 RUNGS = ("D0", "D1", "D2", "D3", "D4")
 
 
