@@ -39,6 +39,7 @@ plugins:
   - gallery:
       examples_dirs: python/examples
       gallery_dirs: docs/gallery
+      download_all_examples: false   # WHY: mkdocs-gallery 0.10.4 zips notebooks it never wrote and the build dies
   - mkdocstrings:
       handlers:
         python:
