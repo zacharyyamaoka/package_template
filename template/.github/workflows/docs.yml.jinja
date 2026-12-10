@@ -29,7 +29,7 @@ jobs:
         run: uv run --project {{ py or '.' }} --group docs mkdocs build --strict
 {%- else %}
       - name: Docs
-        run: uvx --with mkdocs-material mkdocs build --strict
+        run: uvx --with mkdocs-material --with mkdocs-panzoom-plugin --with mkdocs-glightbox mkdocs build --strict
 {%- endif %}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

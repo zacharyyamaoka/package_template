@@ -50,14 +50,20 @@ markdown_extensions:
       check_paths: true
 plugins:
   - search
-  # WHY (Zach, 2026-12-10: "its to small for me to see, is there a way to display so it expands when I click it"):
-  # every diagram and image gets a full-screen button, and Alt + scroll / drag zooms and pans (Alt so the page still
-  # scrolls normally). Stock plugin, mkdocs-panzoom-plugin; it works with Material's shadow-DOM Mermaid.
+  # WHY (Zach, 2026-12-10: "its to small for me to see, is there a way to display so it expands when I click it";
+  # later: "nicer if ... it almost kind of opened a modal", "I don't really like the hold Alt option underneath. It's
+  # distracting"): a click on an image opens it in a lightbox modal (mkdocs-glightbox, Material's recommended stock
+  # plugin; click again for full resolution, drag to pan, Esc closes). Mermaid diagrams keep panzoom's full-screen
+  # button with its hint hidden. panzoom stays off images so the two never fight over one click.
   - panzoom:
       mermaid: true
-      images: true
+      images: false
       full_screen: true
-      always_show_hint: true
+      always_show_hint: false
+  - glightbox:
+      zoomable: true
+      draggable: true
+      skip_classes: [pz-ignore]   # gallery cards (tools/mkdocs_hooks/gallery_cards.py): a click opens the example
 {%- if 'python' in languages %}
   - gallery:
       examples_dirs: {{ py }}examples
