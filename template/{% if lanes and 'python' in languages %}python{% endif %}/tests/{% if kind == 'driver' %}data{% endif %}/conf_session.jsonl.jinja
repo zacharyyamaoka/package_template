@@ -1,0 +1,20 @@
+{"schema": "{{ module }}.conf_session/1", "device": "example", "source": "EXAMPLE written from types.CONF_TABLE, NOT recorded on a real device: replace with a session recorded with replay.record on the real one", "recorded": null}
+{%- if contract == 'servo' %}
+{"op": "conf_get", "key": "max_torque", "reply": {"value": 2.0}}
+{"op": "conf_set", "key": "max_torque", "value": 99.0, "reply": {"held": 4.0}}
+{"op": "conf_get", "key": "max_torque", "reply": {"value": 4.0}}
+{"op": "conf_set", "key": "kp", "value": 40.0, "reply": {"held": 40.0}}
+{"op": "conf_get", "key": "kp", "reply": {"value": 40.0}}
+{"op": "conf_set", "key": "control_rate_hz", "value": 1000.0, "reply": {"fault": "ReadOnly"}}
+{"op": "conf_set", "key": "no_such_key", "value": 1.0, "reply": {"fault": "UnknownKey"}}
+{"op": "conf_set", "key": "kd", "value": "fast", "reply": {"fault": "NotANumber"}}
+{%- else %}
+{"op": "conf_get", "key": "exposure_us", "reply": {"value": 4000.0}}
+{"op": "conf_set", "key": "exposure_us", "value": 2003, "reply": {"held": 2000.0}}
+{"op": "conf_get", "key": "exposure_us", "reply": {"value": 2000.0}}
+{"op": "conf_set", "key": "exposure_us", "value": 1000000, "reply": {"fault": "OutOfRange"}}
+{"op": "conf_set", "key": "gain_db", "value": 6.2, "reply": {"held": 6.0}}
+{"op": "conf_get", "key": "gain_db", "reply": {"value": 6.0}}
+{"op": "conf_set", "key": "frame_rate_hz", "value": 60, "reply": {"fault": "ReadOnly"}}
+{"op": "conf_set", "key": "no_such_key", "value": 1, "reply": {"fault": "UnknownKey"}}
+{%- endif %}

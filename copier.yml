@@ -55,7 +55,7 @@ py:
 # WHY a kind (Zach, Daily Note 2026-12-10 "# Releasing the drivers": "It seems like we almost need a driver template
 # though ... we want each driver to basically base the same things. how do we make sure this is the case?"): a driver
 # starts with the shape driver_moteus, driver_realsense and driver_obsbot converged on (discovery, messages, a firmware
-# twin over a robot_models plant, a real backend, the robot_models part outside, replay, RobotDx diagnostics, the
+# twin over a robot_models model, a real backend, the robot_models part outside, replay, RobotDx diagnostics, the
 # D0-D4 success ladder), and robot_models' own conformance suite keeps it there. library = the package as before.
 kind:
   type: str

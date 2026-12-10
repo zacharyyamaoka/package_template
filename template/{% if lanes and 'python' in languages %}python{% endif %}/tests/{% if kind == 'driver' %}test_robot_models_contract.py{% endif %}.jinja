@@ -1,0 +1,37 @@
+"""robot_models' {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} conformance suite, run unchanged on this driver's part over its firmware twin.
+
+The suite is robot_models' own (``robot_models.interfaces.conformance``); this file only names the case. WHY not a copy
+(Zach, 2026-12-10): every part of a type passes the same checks, so the ruler lives in robot_models and moves there.
+{%- if contract == 'servo' %}
+
+``refused``: every ``ServoSettings`` field is supported, so the suite cannot derive a refusal; the board would clamp a
+``max_effort`` above its table's range silently, and this outside refuses it instead (messages.settings_writes).
+{%- endif %}
+"""
+
+from __future__ import annotations
+
+import pytest
+from robot_models.interfaces import {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} as CONTRACT
+from robot_models.interfaces.conformance import Case, NotApplicable, checks
+{%- if contract == 'servo' %}
+from robot_msgs.control import ServoSettings
+
+from {{ module }}.part import ServoPart
+
+CASE = Case("{{ name }} firmware twin", CONTRACT, make=lambda: ServoPart("hinge"),
+            refused=ServoSettings(max_effort=1e6))
+{%- else %}
+
+from {{ module }}.part import CameraPart
+
+CASE = Case("{{ name }} firmware twin", CONTRACT, make=lambda: CameraPart("front"))
+{%- endif %}
+
+
+@pytest.mark.parametrize("check", checks(CONTRACT), ids=lambda check: check.name)
+def test_robot_models_contract(check):
+    try:
+        check.fn(CASE)
+    except NotApplicable as why:
+        pytest.skip(f"n/a: {why}")

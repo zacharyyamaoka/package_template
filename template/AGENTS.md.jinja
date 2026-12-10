@@ -30,5 +30,12 @@ template changes). Its shape is the contract between packages, so keep it:
   - How-to pages: a screenshot or diagram of the result beside the steps. Every picture shows the REAL thing (a
     captured run, real output); never a mock-up presented as the product.
 - **Reports** (HTML about work done) go in reports/, never docs/.
+{%- if kind == 'driver' %}
+- **This is a driver** (package_template kind=driver; the shape driver_moteus, driver_realsense and driver_obsbot share).
+  The firmware twin copies the device's software as a frozen state and a pure `step`; its physics is a robot_models
+  model plugged in (`model.py`), never written here (Zach, 2026-12-10: "a twin copies software, a model approximates
+  physics"). tests/test_robot_models_contract.py runs robot_models' conformance suite unchanged: fix the driver, never
+  the ruler. Keep README "## Success ladder" honest: a rung's status changes only with its oracle's evidence.
+{%- endif %}
 
 Run: `uv run --project {{ py or '.' }} --group dev pytest -q {{ py }}tests` · docs: `uv run --project {{ py or '.' }} --group docs mkdocs serve`

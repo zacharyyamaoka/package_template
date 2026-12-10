@@ -1,0 +1,44 @@
+"""The model: the one physics plug. The firmware twin pushes torque into it and reads the joint back; the driver
+implements no physics.
+
+    from {{ module }}.model import JointModel, default_model
+    model = default_model()                 # robot_models' RigidJointModel: one inertia on a hinge
+    model.step(0.3, 0.0025)                 # 0.3 N.m for 2.5 ms
+    model.position_rad, model.velocity_rad_s
+
+Any object with ``position_rad``, ``velocity_rad_s`` and ``step(torque_nm, dt_s)`` plugs in (``JointModel``): an
+analytical joint (the default), a MuJoCo joint, a joint identified from real runs. Hand one to the twin with
+``FirmwareTwin(model=...)``.
+
+WHY a plug and not physics here (Zach, 2026-12-10: "a twin copies software, a model approximates physics"; of the
+physics behind a twin: "it belongs to robot models"): the firmware twin copies what runs ON the device; the world the
+device pushes on is a model, and robot_models holds the models. New physics is robot_models work, never driver work.
+"""
+
+from __future__ import annotations
+
+from typing import Protocol, runtime_checkable
+
+try:  # WHY: robot_models >= 0.6 names it a model (Zach 12-10); fall back while older installs exist
+    from robot_models.joint_model import RigidJointModel
+except ImportError:
+    from robot_models.joint_plant import RigidJointPlant as RigidJointModel
+
+
+@runtime_checkable
+class JointModel(Protocol):
+    """What the firmware twin needs from the physical world: where the joint is, and a way to push on it."""
+
+    position_rad: float
+    velocity_rad_s: float
+
+    def step(self, torque_nm: float, dt_s: float) -> None: ...
+
+
+def default_model(position_rad: float = 0.0) -> JointModel:
+    """A light rigid joint: 0.01 kg.m^2 with a little viscous damping. TODO: the real joint's identified terms."""
+
+    return RigidJointModel(inertia_kg_m2=0.01, damping_nm_s_rad=0.05, position_rad=position_rad)
+
+
+__all__ = ["JointModel", "RigidJointModel", "default_model"]

@@ -1,0 +1,82 @@
+"""Which devices this driver claims (``MATCHES``) and which of them are plugged in now (``discover``), over any
+transport, as robot_msgs ``DeviceAddress`` values (``Usb | Ethernet | Can | Serial``).
+
+    from {{ module }}.discovery import MATCHES, discover
+    discover()   # [Usb(0x1234, 0x5678, serial="A1B2", port_path="1-2"), ...]
+
+WHY a sum type over transports (Zach, 2026-12-10: "also support ethernet, etc different types"): robot_msgs'
+``DeviceAddress``; its keys (``address_key``: ``usb:1234:5678:A1B2@1-2``) are the ones RobotDx keys devices by.
+
+Passive by construction: ``discover`` reads sysfs attribute files only. It never opens a port or asks the vendor SDK
+(a second opener of a device can steal its owner's bytes); which device answers is an active check (RobotDx
+``diagnose``), never discovery.
+
+TODO: replace the placeholder pattern with the device's real ids. The other transports, for reference::
+
+    Usb(0x8086)                      # every product of a vendor
+    Ethernet(mdns="device-1234.local")
+    Can("pi3hat:1")                  # every node on a bus
+    Serial("/dev/serial/by-id/usb-Vendor_Device_A1B2-if00")
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from robot_msgs.control import DeviceAddress, Usb, address_key, matches
+
+MATCHES: tuple[DeviceAddress, ...] = (
+    # TODO: the device's USB vendor / product ids. 0000:0000 is never a real device, so nothing matches yet.
+    Usb(0x0000, 0x0000),
+)
+"""The patterns this driver claims (``None`` fields are wildcards: ``robot_msgs.control.matches``)."""
+
+SYSFS_USB = Path("/sys/bus/usb/devices")
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(errors="replace").strip("\x00\n ") or None
+    except OSError:
+        return None
+
+
+def usb_devices(sysfs_usb: Path = SYSFS_USB) -> list[Usb]:
+    """Every USB device plugged in now, as ``Usb`` addresses. Reads files only."""
+
+    try:
+        entries = sorted(Path(sysfs_usb).iterdir())
+    except OSError:
+        return []
+    found: list[Usb] = []
+    for entry in entries:
+        if ":" in entry.name:  # an interface (1-2:1.0), not a device
+            continue
+        vendor, product = _read(entry / "idVendor"), _read(entry / "idProduct")
+        if vendor is None or product is None:
+            continue
+        try:
+            ids = (int(vendor, 16), int(product, 16))
+        except ValueError:
+            continue
+        found.append(Usb(*ids, serial=_read(entry / "serial"), port_path=entry.name))
+    return found
+
+
+def claims(address: DeviceAddress) -> bool:
+    """Whether ``address`` is a device this driver claims."""
+
+    return any(matches(pattern, address) for pattern in MATCHES)
+
+
+def discover(*, sysfs_usb: Path = SYSFS_USB) -> list[DeviceAddress]:
+    """Every device of ours plugged in now, sorted by ``address_key``. Passive.
+
+    TODO: a device on Ethernet, CAN or serial adds its own passive listing here (an mDNS browse, the CAN adapters,
+    ``/dev/serial/by-id``), filtered by ``claims`` the same way.
+    """
+
+    return sorted((address for address in usb_devices(sysfs_usb) if claims(address)), key=address_key)
+
+
+__all__ = ["MATCHES", "SYSFS_USB", "claims", "discover", "usb_devices"]

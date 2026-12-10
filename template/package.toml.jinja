@@ -17,3 +17,24 @@ docs = "https://{{ owner }}.github.io/{{ name }}/"
 # url = "https://python-pillow.org/"
 # kind = "stock"
 # for = "compositing marks into images"
+{%- if kind == 'driver' %}
+
+[[built_on]]
+name = "robot-msgs"
+url = "https://github.com/zacharyyamaoka/robot_msgs"
+kind = "ours"
+for = "the data types at the edge: DeviceAddress for discovery, the part's messages"
+
+[[built_on]]
+name = "robot-models-lib"
+url = "https://github.com/zacharyyamaoka/robot_models"
+kind = "ours"
+for = "the {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} outside and its conformance suite; the firmware twin's physics ({{ 'RigidJointModel' if contract == 'servo' else 'IdealCamera' }})"
+{%- if vendor_sdk %}
+
+[[built_on]]
+name = "{{ vendor_import }}"
+kind = "stock"
+for = "talking to the real device (the vendor SDK, the `real` extra)"
+{%- endif %}
+{%- endif %}

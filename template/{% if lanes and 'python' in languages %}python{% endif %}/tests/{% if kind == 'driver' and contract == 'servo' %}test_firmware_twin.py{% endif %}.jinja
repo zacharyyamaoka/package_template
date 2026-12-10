@@ -1,0 +1,69 @@
+"""The firmware twin's pure core and its shell: commands take effect, the table clamps and refuses, a fault is data.
+
+The expected numbers come from ``types.CONF_TABLE`` and the rules in firmware_twin.py's docstring, never from a run.
+"""
+
+from __future__ import annotations
+
+import math
+
+from {{ module }}.conf_table import ConfGet, ConfSet
+from {{ module }}.firmware_twin import FirmwareTwin, initial_state, step
+from {{ module }}.model import JointModel, RigidJointModel
+from {{ module }}.types import FAULT, POSITION, STOPPED, Position, Stop
+
+PERIOD_S = 0.01
+
+
+def hold(twin: FirmwareTwin, target_rad: float, seconds: float) -> None:
+    for _ in range(round(seconds / PERIOD_S)):
+        twin.send(Position(target_rad))
+        twin.advance(PERIOD_S)
+
+
+def test_step_returns_a_new_state_and_never_changes_its_input():
+    state = initial_state()
+    before = (dict(state.conf), state.mode, state.target_rad)
+    after, reply = step(state, Position(0.5))
+    assert (dict(state.conf), state.mode, state.target_rad) == before
+    assert after.mode == POSITION and after.target_rad == 0.5 and reply.ok
+    assert step(state, Position(0.5))[0] == after, "same call, same answer"
+
+
+def test_a_position_command_moves_the_joint_through_the_model():
+    twin = FirmwareTwin()
+    assert isinstance(twin.model, JointModel) and isinstance(twin.model, RigidJointModel)
+    hold(twin, 0.3, 1.0)
+    feedback = twin.query()
+    assert abs(feedback.position_rad - 0.3) < 0.01, feedback
+    assert abs(twin.model.position_rad - feedback.position_rad) < 1e-12, "the board reads the model's joint"
+
+
+def test_the_setpoint_never_moves_faster_than_max_velocity():
+    twin = FirmwareTwin({"max_velocity": 1.0})
+    hold(twin, 10.0, 0.2)
+    assert twin.state.setpoint_rad <= 1.0 * 0.2 + 1e-9
+    assert twin.query().position_rad < 0.25
+
+
+def test_the_conf_table_clamps_and_refuses():
+    state = initial_state()
+    clamped, reply = step(state, ConfSet("max_torque", 99.0))
+    assert reply.ok and reply.value == 4.0 and reply.adjusted
+    assert clamped.conf["max_torque"] == 4.0
+    assert step(clamped, ConfGet("max_torque"))[1].value == 4.0
+    for key, value, code in (("no_such_key", 1.0, "UnknownKey"), ("control_rate_hz", 1000.0, "ReadOnly"),
+                             ("kd", math.nan, "NotANumber")):
+        refused, reply = step(state, ConfSet(key, value))
+        assert reply.fault is not None and reply.fault.code == code
+        assert refused == state, f"a refused {key} write changed the board"
+
+
+def test_the_watchdog_faults_as_data_and_a_stop_clears_it():
+    twin = FirmwareTwin()
+    twin.send(Position(0.2))
+    twin.advance(0.5)
+    feedback = twin.query()
+    assert feedback.mode == FAULT and feedback.fault.code == "WatchdogTimeout" and feedback.torque_nm == 0.0
+    assert twin.send(Position(0.2)).fault.code == "WatchdogTimeout", "a faulted board ignores position commands"
+    assert twin.send(Stop()).ok and twin.query().mode == STOPPED and twin.query().fault is None

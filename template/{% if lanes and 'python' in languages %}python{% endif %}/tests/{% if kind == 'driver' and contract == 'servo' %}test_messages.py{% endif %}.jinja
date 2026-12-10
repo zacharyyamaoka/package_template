@@ -1,0 +1,50 @@
+"""Rung D1's pure half: robot_msgs <-> this driver's types and back, exactly."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+from robot_msgs.control import ServoCommand
+
+from {{ module }} import messages
+from {{ module }}.conf_table import Fault, defaults
+from {{ module }}.types import CONF_TABLE, FAULT, POSITION, Feedback, Position, Stop
+
+
+@pytest.mark.parametrize("feedback", [
+    Feedback(position_rad=0.25, velocity_rad_s=-1.5, torque_nm=0.75, mode=POSITION),
+    Feedback(position_rad=-0.1, mode=FAULT, fault=Fault("WatchdogTimeout", "no position command for 0.105 s")),
+])
+def test_feedback_round_trips_through_servo_state(feedback):
+    state = messages.to_servo_state("hinge", feedback, seq=3, stamp=1.5)
+    assert state.name == ("hinge",) and state.seq == 3 and state.header.stamp == 1.5
+    assert int(state.fault[0]) == (0 if feedback.fault is None else 1)
+    assert messages.from_servo_state(state) == feedback
+
+
+@pytest.mark.parametrize("command", [Position(0.4), Position(-0.2, 0.5, 1.25), Stop()])
+def test_commands_round_trip_through_servo_command(command):
+    assert messages.to_native_command(messages.to_servo_command(command, "hinge")) == command
+
+
+@pytest.mark.parametrize("command", [
+    ServoCommand(name=("hinge",), position=np.array([0.1]), mode=("brake",)),
+    ServoCommand(name=("hinge",), position=np.array([0.1]), stiffness=np.array([10.0])),
+    ServoCommand(name=("hinge",), position=np.array([math.nan])),
+])
+def test_what_the_board_lacks_is_refused(command):
+    with pytest.raises(ValueError):
+        messages.to_native_command(command)
+
+
+def test_settings_round_trip_and_refuse_what_the_board_would_clamp():
+    conf = defaults(CONF_TABLE)
+    settings = messages.to_servo_settings(conf)
+    assert settings.max_effort == conf["max_torque"] and settings.watchdog_timeout == conf["watchdog_s"]
+    writes = messages.settings_writes({"max_effort": 1.5, "max_velocity": 3.0}, conf)
+    assert writes == {"max_torque": 1.5, "max_velocity": 3.0}
+    assert messages.settings_from_writes(writes) == {"max_effort": 1.5, "max_velocity": 3.0}
+    with pytest.raises(ValueError, match="would hold 4"):
+        messages.settings_writes({"max_effort": 1e6}, conf)

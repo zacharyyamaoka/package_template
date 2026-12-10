@@ -1,0 +1,18 @@
+"""{{ one_line }}
+
+A hardware driver in the shape every driver here shares (package_template, kind=driver):
+
+- ``discovery``: ``MATCHES`` + ``discover()`` over robot_msgs ``DeviceAddress``
+- ``messages``: robot_msgs <-> this driver's types and back, pure functions (rung D1)
+- ``firmware_twin``: frozen ``FirmwareState`` + a pure ``step(state, command) -> (state, reply)``: what runs ON the device
+- ``model``: the one physics plug{{ ' (`model=`, `scene=`)' if contract == 'camera_rgbd' else ' (`model=`)' }}; the physics is a robot_models model, never the driver's
+- ``real``: the vendor SDK, imported lazily
+- ``driver``: one API, ``open_driver("real" | "firmware_twin")``
+- ``part``: robot_models' {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} outside over either backend
+- ``replay``: a recorded real session on the twin, every accept / reject / clamp compared (rung D2)
+- ``diagnostics`` + ``robotdx/{{ module }}.toml``: the RobotDx plugin (rung D4)
+
+Importing the package imports none of them: each module is imported where it is used.
+"""
+
+__all__: list[str] = []

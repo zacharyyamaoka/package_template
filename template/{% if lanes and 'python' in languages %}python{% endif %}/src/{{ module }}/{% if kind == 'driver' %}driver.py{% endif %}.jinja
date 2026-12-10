@@ -1,0 +1,55 @@
+"""The driver: one API, two backends. ``"real"`` talks to the device through the vendor SDK (``real.py``);
+``"firmware_twin"`` runs the device's own software over a robot_models model (``firmware_twin.py``).
+
+{%- if contract == 'servo' %}
+
+    servo = open_driver("firmware_twin")           # or open_driver("real", ...)
+    servo.send(Position(0.5))                      # Reply: the feedback at receipt, or the refusal
+    servo.advance(0.01)                            # the twin runs its loop; the real device runs in real time
+    servo.query()                                  # Feedback: position, velocity, torque, mode, fault
+    servo.conf_set("max_torque", 99.0)             # 4.0: the board clamps, on both backends
+{%- else %}
+
+    camera = open_driver("firmware_twin")          # or open_driver("real", ...)
+    camera.conf_set("exposure_us", 2003)           # 2000.0: the camera snaps to its grid, on both backends
+    frame = camera.capture()                       # Frame: rgb, depth_m, stamp_s, exposure_us, gain_db
+    camera.read_back()                             # CameraConfig: what the camera holds now
+{%- endif %}
+
+WHY one API with two backends (Zach, 2026-12-10: every driver has "the real thing and a simulated version that behaves
+the same, including setting config and having it accept/reject/update internally as the device does"): everything
+above the driver (``part.py``, a like_keras component, RobotDx) is tested on the twin and runs unchanged on the device.
+``DRIVER_METHODS`` names the API; tests/test_driver.py checks both backends carry every one.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+BACKENDS = ("real", "firmware_twin")
+{%- if contract == 'servo' %}
+DRIVER_METHODS = ("send", "query", "advance", "conf_get", "conf_set", "close")
+{%- else %}
+DRIVER_METHODS = ("capture", "camera_info", "read_back", "apply", "reset", "conf_get", "conf_set", "close")
+{%- endif %}
+
+
+def open_driver(backend: str, **options: Any) -> Any:
+    """The driver on ``backend``: ``"real"`` (``real.RealDevice``) or ``"firmware_twin"`` (``FirmwareTwin``).
+
+    WHY ``backend`` has no default: picking real hardware must be a word in the caller's code, and so must picking the
+    twin where a real device was meant. Building either opens nothing.
+    """
+
+    if backend == "real":
+        from .real import RealDevice
+
+        return RealDevice(**options)
+    if backend == "firmware_twin":
+        from .firmware_twin import FirmwareTwin
+
+        return FirmwareTwin(**options)
+    raise ValueError(f"backend must be one of {BACKENDS}, got {backend!r}")
+
+
+__all__ = ["BACKENDS", "DRIVER_METHODS", "open_driver"]

@@ -1,0 +1,92 @@
+"""``ServoPart``: robot_models' servo outside (``SERVO``: synchronous, robot_msgs in and out) over any backend.
+
+    from {{ module }}.part import ServoPart
+    servo = ServoPart("hinge")                                   # the firmware twin over robot_models' joint model
+    servo.command(ServoCommand(name=("hinge",), position=np.array([0.1])))   # one period_s of board + model
+    servo.read()                                                 # ServoState: position, velocity, effort, fault
+
+WHY a part outside (Zach, Daily Note 2026-11-29: every part of a type "should look the same from the outside"): this is
+what like_keras wraps (rung D3) and what robot_models' conformance suite holds to the contract
+(``robot_models.interfaces.conformance``, tests/test_robot_models_contract.py), the same checks every servo passes.
+The mapping is ``messages`` (pure functions); this class only keeps the bookkeeping ``ActuatorBase`` asks for.
+
+Time: on the firmware twin a ``command()`` runs the board and the model one ``period_s`` (the contract's "a simulated
+servo advances one period_s per command(), never on read()"); on the real backend the device runs in real time.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from typing import Any
+
+from robot_models.interfaces import servo as servo_contract
+from robot_models.interfaces.base import ActuatorBase, wiggle
+from robot_msgs.control import ServoCommand, ServoSettings, ServoState
+
+from . import messages
+from .driver import open_driver
+
+
+class ServoPart(ActuatorBase):
+    settings_type = ServoSettings
+    command_type = ServoCommand
+    UTILITIES = servo_contract.UTILITIES
+
+    def __init__(self, name: str, *, backend: str = "firmware_twin", period_s: float = 0.01, **options: Any) -> None:
+        super().__init__(name)
+        self.period_s = float(period_s)
+        self.simulated = backend == "firmware_twin"
+        self._backend, self._options = backend, dict(options)
+        self._build()
+
+    def _build(self) -> None:
+        options = dict(self._options)
+        if "model" in options:
+            # WHY a copy per build: reset must bring the joint back where it started, and a model is mutable.
+            options["model"] = copy.deepcopy(options["model"])
+        self.driver = open_driver(self._backend, **options)
+        self._seq = 0
+
+    def _conf(self) -> dict[str, float]:
+        return {key: self.driver.conf_get(key) for key in messages.SETTINGS_KEYS.values()}
+
+    # ---- the stream
+    def _read(self) -> ServoState:
+        self._seq += 1
+        return messages.to_servo_state(self.name, self.driver.query(), seq=self._seq, stamp=self.driver.time_s)
+
+    def _command(self, command: ServoCommand) -> None:
+        try:
+            native = messages.to_native_command(command)
+        except ValueError as error:
+            raise ValueError(f"{self.name!r}: {error}") from None
+        # WHY the reply is not raised: a board fault is data, read back in ServoState.fault.
+        self.driver.send(native)
+        self.driver.advance(self.period_s)
+
+    # ---- settings
+    def _settings(self) -> ServoSettings:
+        return messages.to_servo_settings(self._conf())
+
+    def _apply(self, changes: dict[str, Any]) -> None:
+        try:
+            writes = messages.settings_writes(changes, self._conf())
+        except ValueError as error:
+            raise ValueError(f"{self.name!r}: {error}") from None
+        for key, value in writes.items():
+            self.driver.conf_set(key, value)
+
+    # ---- utilities
+    def _reset(self) -> None:
+        self.driver.close()
+        self._build()
+
+    def _identify(self) -> dict[str, Any]:
+        return wiggle(self, amplitude_rad=math.radians(5.0), cycles=3, hz=1.0, period_s=self.period_s)
+
+    def _close(self) -> None:
+        self.driver.close()
+
+
+__all__ = ["ServoPart"]

@@ -1,0 +1,33 @@
+# RobotDx (io-diagnostics) plugin: {{ name }}'s own diagnostics, declared in the driver package.
+# The host appends one verb to `command`:
+#   describe | diagnose --device <id> | act --device <id> --action <name> [--confirm <token>] [--dry-run]
+# and reads diagnostics-record/0 JSON lines from stdout ({{ module }}/diagnostics.py).
+# Run by hand (passive: discovery only):
+#   uv run --project {{ _copier_conf.dst_path }}{{ '/python' if lanes else '' }} python -m {{ module }}.diagnostics diagnose
+#
+# WHY here and not in io-diagnostics (Zach, 2026-12-10): the driver carries its own RobotDx declaration; copy this file
+# over io-diagnostics plugins.d/{{ module }}.toml to install it. tests/test_diagnostics.py keeps it loadable.
+
+name = "{{ module }}"
+description = "{{ one_line }}"
+
+# WHY off until the real backend exists: diagnose is passive, but nothing here has met a real device yet. Turn it on
+# with the first real run (rung D4).
+enabled = false
+
+# WHY uv run in the driver's own project: the vendor SDK lives in the driver's environment, never in io-diagnostics'.
+command = [
+  "uv", "run", "--quiet",
+  "--project", "{{ _copier_conf.dst_path }}{{ '/python' if lanes else '' }}",
+  "--extra", "real",
+  "python", "-m", "{{ module }}.diagnostics",
+]
+cwd = "{{ _copier_conf.dst_path }}"
+
+timeout_s = 30
+act_timeout_s = 120
+# Must equal {{ module }}.diagnostics.DIAGNOSE_PERIOD_S: every status promises it as expected_period_s.
+period_s = 60
+
+# No `matches` here on purpose: the host takes them from the plugin's own `describe` (discovery.MATCHES), so the driver
+# alone decides which devices it claims.

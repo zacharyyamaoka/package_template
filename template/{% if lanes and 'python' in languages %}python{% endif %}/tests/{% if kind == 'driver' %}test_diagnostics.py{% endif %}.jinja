@@ -1,0 +1,51 @@
+"""The RobotDx plugin: ``describe`` claims what discovery claims, ``diagnose`` reports what it finds, and the declaration
+in robotdx/ loads and agrees with the code."""
+
+from __future__ import annotations
+
+import io
+import json
+import tomllib
+from pathlib import Path
+
+from robot_msgs.control import Usb, address_key
+
+from {{ module }} import diagnostics
+from {{ module }}.discovery import MATCHES
+
+DECLARATION = Path(__file__).resolve().parents[{{ 2 if lanes else 1 }}] / "robotdx" / "{{ module }}.toml"
+
+
+def _records(*argv):
+    out = io.StringIO()
+    code = diagnostics.main(list(argv), stream=out)
+    return code, [json.loads(line) for line in out.getvalue().splitlines()]
+
+
+def test_describe_names_the_plugin_and_claims_what_discovery_claims():
+    code, records = _records("describe")
+    assert code == 0 and len(records) == 1
+    described = records[0]
+    assert described["name"] == diagnostics.PLUGIN == "{{ module }}"
+    assert described["schema"] == "diagnostics-record/0"
+    assert described["matches"] == [address_key(pattern) for pattern in MATCHES]
+
+
+def test_diagnose_reports_each_device_found():
+    device = Usb(0x1234, 0x5678, serial="A1B2", port_path="1-2")
+    records = diagnostics.diagnose(found=lambda: [device], clock=lambda: 10.0)
+    assert [record["record"] for record in records] == ["entity", "status"]
+    assert records[1]["level"] == "ok" and records[1]["hardware_id"] == address_key(device)
+    assert diagnostics.diagnose(found=lambda: [], clock=lambda: 10.0)[0]["level"] == "unknown"
+
+
+def test_an_unregistered_action_is_refused():
+    code, records = _records("act", "--device", "1-2", "--action", "nope")
+    assert code == 3 and records[0]["ok"] is False
+
+
+def test_the_declaration_loads_and_agrees_with_the_code():
+    declaration = tomllib.loads(DECLARATION.read_text(encoding="utf-8"))
+    assert declaration["name"] == diagnostics.PLUGIN
+    assert declaration["period_s"] == diagnostics.DIAGNOSE_PERIOD_S
+    assert declaration["command"][-1] == "{{ module }}.diagnostics"

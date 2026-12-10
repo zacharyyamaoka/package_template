@@ -1,0 +1,40 @@
+"""Discovery claims devices by robot_msgs ``DeviceAddress`` patterns and reads sysfs only."""
+
+from __future__ import annotations
+
+import pytest
+from robot_msgs.control import DEVICE_ADDRESS_TYPES, Usb, address_key
+
+from {{ module }}.discovery import MATCHES, claims, discover
+
+
+def test_matches_are_device_addresses():
+    assert MATCHES, "a driver claims at least one device pattern"
+    assert all(isinstance(pattern, DEVICE_ADDRESS_TYPES) for pattern in MATCHES)
+
+
+def _plug(sysfs, port, vendor, product, serial=None):
+    device = sysfs / port
+    device.mkdir()
+    (device / "idVendor").write_text(f"{vendor:04x}\n")
+    (device / "idProduct").write_text(f"{product:04x}\n")
+    if serial:
+        (device / "serial").write_text(serial + "\n")
+
+
+def test_discover_finds_ours_and_skips_the_rest(tmp_path):
+    usb = next((pattern for pattern in MATCHES if isinstance(pattern, Usb)), None)
+    if usb is None:
+        pytest.skip("no Usb pattern in MATCHES")
+    product = usb.product_id if usb.product_id is not None else 0x0001
+    _plug(tmp_path, "1-2", usb.vendor_id, product, serial="A1B2")
+    _plug(tmp_path, "1-3", (usb.vendor_id + 1) % 0x10000, product)
+    (tmp_path / "1-2:1.0").mkdir()  # an interface, never a device
+    found = discover(sysfs_usb=tmp_path)
+    assert [address_key(address) for address in found] == [
+        address_key(Usb(usb.vendor_id, product, serial="A1B2", port_path="1-2"))]
+    assert all(claims(address) for address in found)
+
+
+def test_discover_with_no_sysfs_finds_nothing(tmp_path):
+    assert discover(sysfs_usb=tmp_path / "missing") == []

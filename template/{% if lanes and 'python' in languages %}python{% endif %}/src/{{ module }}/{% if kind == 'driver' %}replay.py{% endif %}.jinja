@@ -1,0 +1,98 @@
+"""Record a conf session on the real device, replay it on the firmware twin, and list every difference (rung D2).
+
+A session is JSON lines (schema ``{{ module }}.conf_session/1``): a header line, then one line per step with the reply
+the device gave::
+
+    {"schema": "{{ module }}.conf_session/1", "device": "...", "source": "...", "recorded": "..."}
+    {"op": "conf_set", "key": "...", "value": 99.0, "reply": {"held": 4.0}}
+    {"op": "conf_set", "key": "nope", "value": 1.0, "reply": {"fault": "UnknownKey"}}
+    {"op": "conf_get", "key": "...", "reply": {"value": 4.0}}
+
+    from {{ module }}.driver import open_driver
+    from {{ module }}.replay import load, replay
+    header, steps = load(path)
+    assert replay(steps, open_driver("firmware_twin")) == []      # every accept / reject / clamp identical
+
+WHY one executor for both (``run_step``): recording is "run the steps on the real device and keep its replies";
+replay is "run the same steps on the twin and compare". The oracle is the device's own replies, never this package's
+code. Only accept / reject / clamp (the value held) and reads are compared: physics is the model's, not the firmware's.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .conf_table import ConfError
+
+SCHEMA = "{{ module }}.conf_session/1"
+TOLERANCE = 1e-6
+
+
+def run_step(driver: Any, step: dict[str, Any]) -> dict[str, Any]:
+    """Do one step on ``driver`` (either backend) and return the reply it gave."""
+
+    op = step["op"]
+    try:
+        if op == "conf_set":
+            return {"held": float(driver.conf_set(step["key"], step["value"]))}
+        if op == "conf_get":
+            return {"value": float(driver.conf_get(step["key"]))}
+    except ConfError as error:
+        return {"fault": error.fault.code}
+    raise ValueError(f"unknown step op {op!r} (conf_set, conf_get)")
+
+
+@dataclass(frozen=True)
+class Mismatch:
+    index: int  # the step's number in the session, 1 = the first step after the header
+    step: dict[str, Any]
+    recorded: dict[str, Any]
+    replayed: dict[str, Any]
+
+
+def _same(recorded: dict[str, Any], replayed: dict[str, Any]) -> bool:
+    if set(recorded) != set(replayed):
+        return False
+    for key, value in recorded.items():
+        other = replayed[key]
+        if isinstance(value, (int, float)) and isinstance(other, (int, float)):
+            if abs(float(value) - float(other)) > TOLERANCE:
+                return False
+        elif value != other:
+            return False
+    return True
+
+
+def load(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """``(header, steps)`` from a session file."""
+
+    lines = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not lines or lines[0].get("schema") != SCHEMA:
+        raise ValueError(f"{path}: not a {SCHEMA} session (its first line must be the header)")
+    return lines[0], lines[1:]
+
+
+def replay(steps: Sequence[dict[str, Any]], driver: Any) -> list[Mismatch]:
+    """Run every recorded step on ``driver`` and return where its replies differ from the recorded ones."""
+
+    mismatches = []
+    for index, step in enumerate(steps, start=1):
+        replayed = run_step(driver, {key: value for key, value in step.items() if key != "reply"})
+        if not _same(step["reply"], replayed):
+            mismatches.append(Mismatch(index, step, step["reply"], replayed))
+    return mismatches
+
+
+def record(driver: Any, steps: Iterable[dict[str, Any]], header: dict[str, Any]) -> list[str]:
+    """Run ``steps`` on ``driver`` (the real one) and return the session's JSON lines, header first."""
+
+    lines = [json.dumps({"schema": SCHEMA, **header})]
+    lines += [json.dumps({**step, "reply": run_step(driver, step)}) for step in steps]
+    return lines
+
+
+__all__ = ["SCHEMA", "Mismatch", "load", "record", "replay", "run_step"]

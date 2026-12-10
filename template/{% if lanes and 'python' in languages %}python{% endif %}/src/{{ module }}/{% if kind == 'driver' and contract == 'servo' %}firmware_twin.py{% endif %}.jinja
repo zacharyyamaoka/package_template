@@ -1,0 +1,206 @@
+"""The firmware twin: what runs ON the servo board, as data and pure functions, plus a thin I/O shell.
+
+WHY "firmware twin" (Zach, 2026-12-10: "a twin copies software, a model approximates physics"): this copies the board's
+software (its config table and refusals, the mode machine, the position loop with its velocity limit and torque cap,
+the watchdog and its fault), never the joint it moves. The joint is the **model** (``model.py``), plugged in with
+``FirmwareTwin(model=...)``: robot_models' ``RigidJointModel`` by default.
+
+The core is pure functions over a frozen ``FirmwareState`` (Zach, 2026-12-10: "we want to follow like functional
+programming so really the contract than is just like the data types that the driver needs to accept and produce"):
+
+    state = initial_state()                                    # what a board fresh from power-up holds
+    state, reply = step(state, Position(0.5))                  # reply.feedback: the joint at receipt
+    state, reply = step(state, ConfSet("max_torque", 99.0))    # reply.value 4.0, reply.adjusted: clamped
+    state, reply = step(state, ConfSet("nope", 1.0))           # reply.fault UnknownKey; state unchanged
+    state = sense(state, position_rad=0.01, velocity_rad_s=0.2)
+    state, torque_nm = control(state, 0.0025)                  # one tick of the position loop
+
+Each returns a new state and leaves its input untouched. ``FirmwareTwin`` is the shell: it holds one state and one
+model, and ``advance(dt_s)`` runs the loop tick by tick (sense -> control -> push the torque into the model).
+
+What the board does (TODO: replace with the real device's rules, keeping the shape):
+
+- ``Position`` latches a target; each control tick moves the setpoint toward it at most ``max_velocity`` x dt, and
+  a PD loop (``kp``, ``kd``) turns the setpoint error into torque, capped at ``max_torque`` (or the command's lower
+  cap).
+- No new ``Position`` for longer than ``watchdog_s``: the board faults (``WatchdogTimeout``), puts out zero torque
+  and ignores position commands until a ``Stop`` clears it. A fault is data in the feedback, never an exception.
+- ``ConfSet`` answers from ``types.CONF_TABLE`` (``conf_table.write``): accept, clamp, or refuse and hold nothing.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from types import MappingProxyType
+
+from .conf_table import ConfError, ConfGet, ConfSet, Fault, defaults, read, write
+from .model import JointModel, default_model
+from .types import CONF_TABLE, FAULT, POSITION, STOPPED, Command, Feedback, Position, Reply, Stop
+
+
+@dataclass(frozen=True)
+class FirmwareState:
+    """Everything the board holds: its conf, its mode and fault, the loop's target and setpoint, its clock, and the
+    joint as its encoder last read it."""
+
+    conf: Mapping[str, float]
+    mode: str = STOPPED
+    fault: Fault | None = None
+    target_rad: float = 0.0
+    setpoint_rad: float = 0.0
+    torque_cap_nm: float | None = None
+    time_s: float = 0.0
+    commanded_at_s: float = 0.0
+    joint_position_rad: float = 0.0
+    joint_velocity_rad_s: float = 0.0
+    torque_nm: float = 0.0
+
+
+def _frozen(conf: Mapping[str, float]) -> Mapping[str, float]:
+    return MappingProxyType(dict(conf))
+
+
+def initial_state(conf: Mapping[str, float] | None = None, *, position_rad: float = 0.0) -> FirmwareState:
+    """A board fresh from power-up: the table's defaults, then ``conf``'s writes (a refused one raises ConfError)."""
+
+    held = defaults(CONF_TABLE)
+    for key, value in (conf or {}).items():
+        stored, fault, _ = write(CONF_TABLE, held, key, value)
+        if fault is not None:
+            raise ConfError(fault)
+        held[key] = stored
+    return FirmwareState(conf=_frozen(held), setpoint_rad=float(position_rad), target_rad=float(position_rad),
+                         joint_position_rad=float(position_rad))
+
+
+def feedback(state: FirmwareState) -> Feedback:
+    """What a query reads now."""
+
+    return Feedback(position_rad=state.joint_position_rad, velocity_rad_s=state.joint_velocity_rad_s,
+                    torque_nm=state.torque_nm, mode=state.mode, fault=state.fault)
+
+
+def receive(state: FirmwareState, command: Command) -> tuple[FirmwareState, Reply]:
+    """What the board would hold after ``command``, and its answer (the feedback at receipt, a value or a refusal)."""
+
+    at_receipt = feedback(state)
+    if isinstance(command, ConfGet):
+        value, fault = read(CONF_TABLE, state.conf, command.key)
+        return state, Reply(command, at_receipt, value=value, fault=fault)
+    if isinstance(command, ConfSet):
+        held, fault, adjusted = write(CONF_TABLE, state.conf, command.key, command.value)
+        if fault is not None:
+            return state, Reply(command, at_receipt, fault=fault)
+        return (replace(state, conf=_frozen({**state.conf, command.key: held})),
+                Reply(command, at_receipt, value=held, adjusted=adjusted))
+    if isinstance(command, Stop):
+        # WHY a stop also clears a fault: a real board's stop is how a host recovers it.
+        return (replace(state, mode=STOPPED, fault=None, torque_nm=0.0, setpoint_rad=state.joint_position_rad,
+                        target_rad=state.joint_position_rad), Reply(command, at_receipt))
+    if isinstance(command, Position):
+        if state.mode == FAULT:
+            return state, Reply(command, at_receipt, fault=state.fault)
+        numbers = (command.position_rad, command.velocity_rad_s)
+        if not all(math.isfinite(number) for number in numbers):
+            return state, Reply(command, at_receipt, fault=Fault("NotANumber", f"{command} is not finite"))
+        if command.max_torque_nm is not None and not command.max_torque_nm >= 0.0:
+            return state, Reply(command, at_receipt,
+                                fault=Fault("OutOfRange", f"max_torque_nm {command.max_torque_nm} is below 0"))
+        setpoint = state.setpoint_rad if state.mode == POSITION else state.joint_position_rad
+        return (replace(state, mode=POSITION, target_rad=float(command.position_rad), setpoint_rad=setpoint,
+                        torque_cap_nm=command.max_torque_nm, commanded_at_s=state.time_s),
+                Reply(command, at_receipt))
+    return state, Reply(command, at_receipt, fault=Fault("UnknownCommand", f"the board has no command {command!r}"))
+
+
+def step(state: FirmwareState, command: Command) -> tuple[FirmwareState, Reply]:
+    """One command in: the board's new state and its reply. Pure: ``state`` is never changed."""
+
+    held, reply = receive(state, command)
+    state = held  # MUTATION-POINT: command applied
+    return state, reply
+
+
+def sense(state: FirmwareState, position_rad: float, velocity_rad_s: float) -> FirmwareState:
+    """The encoder's reading of the joint (the model's position and velocity)."""
+
+    return replace(state, joint_position_rad=float(position_rad), joint_velocity_rad_s=float(velocity_rad_s))
+
+
+def control(state: FirmwareState, dt_s: float) -> tuple[FirmwareState, float]:
+    """One tick of the board's loop, ``dt_s`` long: the new state and the torque it puts out (N.m)."""
+
+    now = state.time_s + dt_s
+    conf = state.conf
+    if state.mode == POSITION and now - state.commanded_at_s > conf["watchdog_s"] + 1e-12:
+        fault = Fault("WatchdogTimeout", f"no position command for {now - state.commanded_at_s:.3f} s "
+                                         f"(watchdog {conf['watchdog_s']:g} s)")
+        return replace(state, time_s=now, mode=FAULT, fault=fault, torque_nm=0.0), 0.0
+    if state.mode != POSITION:
+        return replace(state, time_s=now, setpoint_rad=state.joint_position_rad, torque_nm=0.0), 0.0
+    reach = conf["max_velocity"] * dt_s
+    move = min(max(state.target_rad - state.setpoint_rad, -reach), reach)
+    setpoint = state.setpoint_rad + move
+    torque = (conf["kp"] * (setpoint - state.joint_position_rad)
+              + conf["kd"] * (move / dt_s - state.joint_velocity_rad_s))
+    cap = conf["max_torque"] if state.torque_cap_nm is None else min(conf["max_torque"], state.torque_cap_nm)
+    torque = min(max(torque, -cap), cap)
+    return replace(state, time_s=now, setpoint_rad=setpoint, torque_nm=torque), torque
+
+
+class FirmwareTwin:
+    """The I/O shell: one ``FirmwareState`` and one model, behind the same API as the real backend (``driver.py``).
+
+    Time is virtual: nothing moves between calls; ``advance(dt_s)`` runs the loop at the board's control rate.
+    """
+
+    environment = "sim"
+    simulated = True
+
+    def __init__(self, conf: Mapping[str, float] | None = None, *, model: JointModel | None = None) -> None:
+        self.model = model if model is not None else default_model()
+        state = initial_state(conf, position_rad=self.model.position_rad)
+        self.state = sense(state, self.model.position_rad, self.model.velocity_rad_s)
+
+    @property
+    def time_s(self) -> float:
+        return self.state.time_s
+
+    def send(self, command: Command) -> Reply:
+        self.state, reply = step(self.state, command)
+        return reply
+
+    def query(self) -> Feedback:
+        return feedback(self.state)
+
+    def advance(self, dt_s: float) -> None:
+        tick = 1.0 / self.state.conf["control_rate_hz"]
+        remaining = float(dt_s)
+        while remaining > 1e-12:
+            dt = min(tick, remaining)
+            self.state, torque = control(self.state, dt)
+            self.model.step(torque, dt)
+            self.state = sense(self.state, self.model.position_rad, self.model.velocity_rad_s)
+            remaining -= dt
+
+    def conf_get(self, key: str) -> float:
+        reply = self.send(ConfGet(key))
+        if reply.fault is not None:
+            raise ConfError(reply.fault)
+        return float(reply.value)
+
+    def conf_set(self, key: str, value: float) -> float:
+        """Write one key; returns the value the board holds (clamped or snapped). Raises ConfError on a refusal."""
+
+        reply = self.send(ConfSet(key, value))
+        if reply.fault is not None:
+            raise ConfError(reply.fault)
+        return float(reply.value)
+
+    def close(self) -> None:
+        pass
+
+
+__all__ = ["FirmwareState", "FirmwareTwin", "control", "feedback", "initial_state", "receive", "sense", "step"]

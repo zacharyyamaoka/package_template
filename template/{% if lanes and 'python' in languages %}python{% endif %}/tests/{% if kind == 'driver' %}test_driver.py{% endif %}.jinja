@@ -1,0 +1,29 @@
+"""One API, two backends: both carry every driver method, and the real one says what it is missing."""
+
+from __future__ import annotations
+
+import pytest
+
+from {{ module }} import real
+from {{ module }}.driver import BACKENDS, DRIVER_METHODS, open_driver
+from {{ module }}.firmware_twin import FirmwareTwin
+
+
+@pytest.mark.parametrize("backend", [FirmwareTwin, real.RealDevice], ids=lambda cls: cls.__name__)
+def test_both_backends_carry_the_driver_api(backend):
+    missing = [name for name in DRIVER_METHODS if not callable(getattr(backend, name, None))]
+    assert not missing, f"{backend.__name__} lacks {missing}"
+    assert isinstance(backend.simulated, bool)
+
+
+def test_the_backend_is_always_named():
+    assert BACKENDS == ("real", "firmware_twin")
+    with pytest.raises(ValueError, match="backend"):
+        open_driver("twin_or_real")
+
+
+def test_the_real_backend_without_a_vendor_sdk_says_so():
+    if real.VENDOR_SDK:
+        pytest.skip(f"a vendor SDK is declared ({real.VENDOR_SDK})")
+    with pytest.raises(real.VendorSdkMissing, match="no vendor SDK declared"):
+        open_driver("real")

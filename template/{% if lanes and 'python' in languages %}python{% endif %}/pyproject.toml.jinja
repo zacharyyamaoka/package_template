@@ -8,7 +8,20 @@ authors = [{name = "{{ author }}"}]
 requires-python = ">=3.12"
 # WHY .python-version = 3.13: mkdocs-gallery 0.10.4 (its latest, 2024) uses ast.Str, removed in Python 3.14.
 # Lift the pin when it ships a fix, or when the docs move to Zensical.
+{%- if kind == 'driver' %}
+# WHY robot-msgs + robot-models-lib (the drivers' pass 2, 2026-12-10): the contract is robot_msgs' data types
+# (DeviceAddress for discovery, the part's messages) and robot_models' outside, conformance suite and models (the
+# firmware twin's physics plug). WHY not like_keras: a like_keras component wraps this driver's part (rung D3); the
+# driver never imports it.
+dependencies = ["numpy>=1.26", "robot-msgs>=0.29.0", "robot-models-lib>=0.5.0"]
+
+[project.optional-dependencies]
+# WHY the vendor SDK only here, pinned (robotparts PEP 0008 §3): a vendor update is a version bump plus the
+# conformance tests, and the package and its firmware twin run without it. Empty = not chosen yet (real.py says so).
+real = [{{ ('"' ~ vendor_sdk ~ '"') if vendor_sdk else '' }}]
+{%- else %}
 dependencies = []
+{%- endif %}
 
 [dependency-groups]
 dev = ["pytest>=8"]
@@ -20,6 +33,14 @@ docs = [
     "mkdocs-gallery>=0.10",
     "pillow>=11",              # mkdocs-gallery makes the card thumbnails with it
 ]
+{%- if kind == 'driver' %}
+
+# WHY editable path sources (as driver_moteus): robot_msgs and robot_models move together with the drivers; a change
+# there is seen here without a release.
+[tool.uv.sources]
+robot-msgs = { path = "/home/bam/robot_msgs", editable = true }
+robot-models-lib = { path = "/home/bam/robot_models", editable = true }
+{%- endif %}
 
 [build-system]
 requires = ["hatchling"]

@@ -1,0 +1,130 @@
+"""The RobotDx plugin (io-diagnostics) for this driver, in the driver package: plug the device in and see it.
+
+    python -m {{ module }}.diagnostics describe
+    python -m {{ module }}.diagnostics diagnose [--device ID]
+    python -m {{ module }}.diagnostics act --device ID --action NAME [--confirm TOKEN] [--dry-run]
+
+It speaks the io-diagnostics plugin boundary (``plugins.d/README.md``): JSON lines on stdout, each a diagnostics record
+(``"diagnostics-record/0"``) tagged by its ``record`` key. ``robotdx/{{ module }}.toml`` is the declaration the host
+loads. WHY in the driver (Zach, 2026-12-10: "100% an important part here for the driver is like robotdx ... when you
+like plug it into the computer you actually see all the information you want for each part"): the driver alone decides
+which devices it claims (``describe``'s ``matches`` are ``discovery.MATCHES``) and what it can do to them.
+
+WHY it does not import io-diagnostics: a plugin runs in its driver's own environment, so the records are written here
+in the contract's encoding, as driver_realsense and driver_obsbot do.
+
+This first pass is passive: ``diagnose`` reports each discovered device (sysfs only, never the vendor SDK) and ``act``
+offers no actions. TODO: identity and health checks through the driver, and the standard debugging window as an
+action (the vendor's tool), behind ``--confirm``.
+
+Exit codes: 0 = ran (the records carry the verdict), 3 = an action was refused, 2 = usage.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from collections.abc import Callable, Sequence
+from typing import Any, TextIO
+
+from robot_msgs.control import DeviceAddress, address_key
+
+from .discovery import MATCHES, discover
+
+SCHEMA = "diagnostics-record/0"
+PLUGIN = "{{ module }}"
+DIAGNOSE_PERIOD_S = 60.0  # must equal robotdx/{{ module }}.toml period_s
+ACTIONS: tuple[dict[str, Any], ...] = ()
+
+
+def describe() -> dict[str, Any]:
+    """What this plugin claims and can do (the plugin boundary's ``describe``). Passive."""
+
+    return {
+        "name": PLUGIN,
+        "title": "{{ name }}",
+        "schema": SCHEMA,
+        "matches": [address_key(pattern) for pattern in MATCHES],
+        "actions": list(ACTIONS),
+        "period_s": DIAGNOSE_PERIOD_S,
+        "device_ids": "the device's address_key (usb:<vid>:<pid>[:<serial>][@<port>]) or its USB port (1-2)",
+    }
+
+
+def _status(*, level: str, message: str, path: str, hardware_id: str = "", stamp: float) -> dict[str, Any]:
+    record = {"schema": SCHEMA, "record": "status", "level": level, "message": message, "path": path,
+              "stamp": stamp, "expected_period_s": DIAGNOSE_PERIOD_S, "source": PLUGIN}
+    if hardware_id:
+        record["hardware_id"] = hardware_id
+    return record
+
+
+def _entity(address: DeviceAddress) -> dict[str, Any]:
+    key = address_key(address)
+    return {"schema": SCHEMA, "record": "entity", "path": f"{PLUGIN}/{key}", "name": "{{ name }}", "kind": "device",
+            "hardware_id": key, "owner": PLUGIN}
+
+
+def _named(address: DeviceAddress, device: str) -> bool:
+    return device in (address_key(address), getattr(address, "port_path", None), getattr(address, "serial", None))
+
+
+def diagnose(device: str | None = None, *, found: Callable[[], list[DeviceAddress]] = discover,
+             clock: Callable[[], float] = time.time) -> list[dict[str, Any]]:
+    """Records for ``device`` (every device of ours when None). Passive: discovery only."""
+
+    now = clock()
+    devices = [address for address in found() if device is None or _named(address, device)]
+    if not devices:
+        wanted = f"no device matches {device!r}" if device else "no device of ours is plugged in"
+        return [_status(level="unknown", message=wanted, path=PLUGIN, stamp=now)]
+    records: list[dict[str, Any]] = []
+    for address in devices:
+        entity = _entity(address)
+        records += [entity, _status(level="ok", message="present (passive: discovery only)", path=entity["path"],
+                                    hardware_id=entity["hardware_id"], stamp=now)]
+    return records
+
+
+def act(device: str, action: str) -> tuple[int, list[dict[str, Any]]]:
+    """Run one registered action. None are registered yet, so every action is refused (exit 3)."""
+
+    return 3, [{"schema": SCHEMA, "record": "action-result", "action": action, "device": device, "ok": False,
+                "code": "NoSuchAction", "message": f"{PLUGIN} registers no action {action!r} "
+                                                   f"(it offers {[a['name'] for a in ACTIONS]})"}]
+
+
+def _emit(stream: TextIO, records: Sequence[dict[str, Any]]) -> None:
+    for record in records:
+        stream.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def main(argv: Sequence[str] | None = None, *, stream: TextIO | None = None) -> int:
+    parser = argparse.ArgumentParser(prog=f"python -m {PLUGIN}.diagnostics",
+                                     description="RobotDx plugin for {{ name }} (JSON lines on stdout).")
+    verbs = parser.add_subparsers(dest="verb", required=True)
+    verbs.add_parser("describe", help="what this plugin matches and the actions it registers")
+    checks = verbs.add_parser("diagnose", help="entities + status records; passive")
+    checks.add_argument("--device", help="one device (describe's device_ids); default: all")
+    acting = verbs.add_parser("act", help="run one registered action on one device")
+    acting.add_argument("--device", required=True)
+    acting.add_argument("--action", required=True)
+    acting.add_argument("--confirm")
+    acting.add_argument("--dry-run", action="store_true")
+    arguments = parser.parse_args(argv)
+    out = stream or sys.stdout
+    if arguments.verb == "describe":
+        _emit(out, [describe()])
+        return 0
+    if arguments.verb == "diagnose":
+        _emit(out, diagnose(arguments.device))
+        return 0
+    code, records = act(arguments.device, arguments.action)
+    _emit(out, records)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,101 @@
+"""The real backend: the device through its vendor SDK, imported lazily.
+
+WHY lazy (every real driver does this): ``import {{ module }}`` and the firmware twin work with no vendor SDK
+installed; only building a ``RealDevice`` needs it. The SDK is the optional ``real`` extra, pinned
+(``pip install "{{ name }}[real]"``): a vendor update is a version bump plus the conformance tests.
+
+TODO: implement each method on the SDK, in the twin's terms (``types.py``): the same replies, the same refusals
+(``ConfError`` with the same ``Fault`` codes), so a recorded session replays identically on the twin (rung D2).
+Building one opens nothing: the device opens at the first call.
+"""
+
+from __future__ import annotations
+
+import importlib
+from typing import Any
+
+VENDOR_SDK = "{{ vendor_sdk }}"
+"""The vendor SDK as a pip requirement (copier's ``vendor_sdk``); empty = not chosen yet."""
+VENDOR_IMPORT = "{{ vendor_import }}"
+"""Its import name."""
+
+
+class VendorSdkMissing(RuntimeError):
+    """The real backend cannot run: no vendor SDK declared, or it is not installed."""
+
+
+def vendor_sdk() -> Any:
+    """The vendor SDK's module. Raises ``VendorSdkMissing`` saying what to do."""
+
+    if not VENDOR_SDK or not VENDOR_IMPORT:
+        raise VendorSdkMissing(
+            "no vendor SDK declared: answer `vendor_sdk` (uvx copier update --trust) or set VENDOR_SDK / VENDOR_IMPORT "
+            "in real.py, and add it to the `real` extra in pyproject.toml; until then use backend='firmware_twin'")
+    try:
+        return importlib.import_module(VENDOR_IMPORT)
+    except ImportError as error:
+        raise VendorSdkMissing(f"the vendor SDK {VENDOR_SDK!r} is not installed: pip install \"{{ name }}[real]\" "
+                               f"({error})") from error
+
+
+class RealDevice:
+    """One real device through the vendor SDK, with the twin's API (``driver.DRIVER_METHODS``)."""
+
+    environment = "real"
+    simulated = False
+
+    def __init__(self, **options: Any) -> None:
+        self.sdk = vendor_sdk()
+        self.options = dict(options)
+
+    def _todo(self, what: str) -> Any:
+        raise NotImplementedError(f"RealDevice.{what}: TODO map it onto {VENDOR_IMPORT} (see the firmware twin's)")
+{%- if contract == 'servo' %}
+
+    @property
+    def time_s(self) -> float:
+        import time
+
+        return time.monotonic()
+
+    def send(self, command: Any) -> Any:
+        return self._todo("send")
+
+    def query(self) -> Any:
+        return self._todo("query")
+
+    def advance(self, dt_s: float) -> None:
+        """The device runs in real time: waiting is all there is to do."""
+
+        import time
+
+        time.sleep(max(0.0, float(dt_s)))
+{%- else %}
+
+    def capture(self, timeout_s: float = 5.0) -> Any:
+        return self._todo("capture")
+
+    def camera_info(self) -> Any:
+        return self._todo("camera_info")
+
+    def read_back(self) -> Any:
+        return self._todo("read_back")
+
+    def apply(self, config: Any) -> None:
+        self._todo("apply")
+
+    def reset(self) -> None:
+        self._todo("reset")
+{%- endif %}
+
+    def conf_get(self, key: str) -> float:
+        return self._todo("conf_get")
+
+    def conf_set(self, key: str, value: float) -> float:
+        return self._todo("conf_set")
+
+    def close(self) -> None:
+        pass
+
+
+__all__ = ["VENDOR_IMPORT", "VENDOR_SDK", "RealDevice", "VendorSdkMissing", "vendor_sdk"]

@@ -1,0 +1,31 @@
+"""Rung D2's harness: a recorded session replays on the firmware twin with every accept / reject / clamp identical.
+
+``tests/data/conf_session.jsonl`` is an EXAMPLE written from ``types.CONF_TABLE``, not a real recording (its header
+says so). Replace it with a session recorded on the real device (``replay.record``); that is when D2 is green.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from {{ module }}.driver import open_driver
+from {{ module }}.replay import load, replay
+
+SESSION = Path(__file__).parent / "data" / "conf_session.jsonl"
+
+
+def test_the_session_replays_identically_on_the_twin():
+    header, steps = load(SESSION)
+    assert steps, "a session has steps"
+    assert {"held", "fault"} <= {key for step in steps for key in step["reply"]}, "it covers accepts and refusals"
+    assert replay(steps, open_driver("firmware_twin")) == []
+
+
+def test_a_different_reply_is_a_mismatch():
+    """The ruler can fail: change one recorded reply and the replay names that step."""
+
+    _, steps = load(SESSION)
+    index, tampered = next((i, dict(step)) for i, step in enumerate(steps) if "held" in step["reply"])
+    tampered["reply"] = {"held": tampered["reply"]["held"] + 1.0}
+    mismatches = replay([*steps[:index], tampered], open_driver("firmware_twin"))
+    assert [mismatch.index for mismatch in mismatches] == [index + 1]

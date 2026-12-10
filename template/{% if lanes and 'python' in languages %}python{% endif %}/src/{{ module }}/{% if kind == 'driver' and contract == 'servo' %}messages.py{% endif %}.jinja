@@ -1,0 +1,131 @@
+"""robot_msgs <-> this driver's types, and back: pure functions, the one place the two meet (rung D1).
+
+    from {{ module }} import messages
+    state = messages.to_servo_state("hinge", feedback, seq=1, stamp=0.01)     # robot_msgs ServoState
+    native = messages.to_native_command(servo_command)                         # Position | Stop
+    settings = messages.to_servo_settings(conf)                                # robot_msgs ServoSettings
+
+WHY robot_msgs at the edge (Zach, 2026-12-10: "Use robot_msgs / robot_models types where a contract already defines
+them"): every servo looks the same from outside (robot_models' ``SERVO``); this driver's own types (``types.py``) stay
+in the board's terms, and these functions translate. Every mapping round-trips exactly (tests/test_messages.py).
+
+The shapes that do not line up, written down rather than guessed:
+
+- ``ServoCommand`` -> ``Position``: position, velocity and max_effort as they are (SI). ``stiffness``, ``damping`` and
+  ``feedforward_effort`` are refused: this board's gains are its conf (``kp``, ``kd``), not per command. Mode ``stop``
+  is ``Stop``; ``brake`` is refused (not in this board's command set). A NaN position in position mode is refused.
+- ``ServoSettings``: ``max_effort`` <-> conf ``max_torque``, ``max_velocity`` <-> ``max_velocity``,
+  ``watchdog_timeout`` <-> ``watchdog_s``. The board clamps an out-of-range write silently; the contract needs a
+  configure to read back as set, so ``settings_writes`` refuses what the board would clamp, before anything is sent.
+- The fault: ``ServoState.fault`` is the int in ``types.FAULT_CODES``; the code and message ride in ``header.meta``.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
+from robot_msgs.control import ServoCommand, ServoSettings, ServoState
+from robot_msgs.std import Header
+
+from .conf_table import Fault, write
+from .types import CONF_TABLE, FAULT_CODES, STOPPED, Feedback, Position, Stop
+
+SETTINGS_KEYS: dict[str, str] = {"max_effort": "max_torque", "max_velocity": "max_velocity",
+                                 "watchdog_timeout": "watchdog_s"}
+"""robot_msgs ServoSettings field -> this board's conf key."""
+UNKNOWN_FAULT = 255  # a fault the table does not name still reads as a fault, never as 0
+
+
+def _first(values: Any) -> float | None:
+    return None if values is None else float(np.asarray(values, dtype=float).reshape(-1)[0])
+
+
+def to_servo_state(name: str, feedback: Feedback, *, seq: int = 0, stamp: float = 0.0) -> ServoState:
+    """The board's feedback as robot_msgs ``ServoState`` for joint ``name``."""
+
+    meta = {"mode": feedback.mode}
+    code = 0
+    if feedback.fault is not None:
+        code = FAULT_CODES.get(feedback.fault.code, UNKNOWN_FAULT)
+        meta |= {"fault_code": feedback.fault.code, "fault_message": feedback.fault.message}
+    return ServoState(name=(name,), position=np.array([feedback.position_rad]),
+                      velocity=np.array([feedback.velocity_rad_s]), effort=np.array([feedback.torque_nm]),
+                      fault=np.array([code]), seq=seq, header=Header(stamp=stamp, meta=meta))
+
+
+def from_servo_state(state: ServoState) -> Feedback:
+    """robot_msgs ``ServoState`` back to the board's ``Feedback``."""
+
+    meta = state.header.meta
+    fault = Fault(meta["fault_code"], meta.get("fault_message", "")) if "fault_code" in meta else None
+    return Feedback(position_rad=_first(state.position), velocity_rad_s=_first(state.velocity) or 0.0,
+                    torque_nm=_first(state.effort) or 0.0, mode=meta.get("mode", STOPPED), fault=fault)
+
+
+def to_native_command(command: ServoCommand) -> Position | Stop:
+    """robot_msgs ``ServoCommand`` (one joint) -> ``Position`` or ``Stop``. Raises ValueError on what this board lacks."""
+
+    if len(command.name) != 1:
+        raise ValueError(f"one servo per command, got {command.name}")
+    mode = command.mode[0] if command.mode is not None else "position"
+    if mode == "stop":
+        return Stop()
+    if mode != "position":
+        raise ValueError(f"mode {mode!r} is not in this board's command set (position, stop)")
+    for unsupported in ("stiffness", "damping", "feedforward_effort"):
+        if getattr(command, unsupported) is not None:
+            raise ValueError(f"{unsupported} per command is not supported: this board's gains are conf kp / kd")
+    position = _first(command.position)
+    if position is None or not math.isfinite(position):
+        raise ValueError(f"position {position} is not a target: this board takes position commands only")
+    max_effort = _first(command.max_effort)
+    return Position(position_rad=position, velocity_rad_s=_first(command.velocity) or 0.0,
+                    max_torque_nm=None if max_effort is None or math.isnan(max_effort) else max_effort)
+
+
+def to_servo_command(command: Position | Stop, name: str) -> ServoCommand:
+    """``Position`` / ``Stop`` back to robot_msgs ``ServoCommand`` for joint ``name``."""
+
+    if isinstance(command, Stop):
+        return ServoCommand(name=(name,), position=np.array([math.nan]), mode=("stop",))
+    max_effort = None if command.max_torque_nm is None else np.array([command.max_torque_nm])
+    return ServoCommand(name=(name,), position=np.array([command.position_rad]),
+                        velocity=np.array([command.velocity_rad_s]), max_effort=max_effort)
+
+
+def to_servo_settings(conf: Mapping[str, float]) -> ServoSettings:
+    """The board's conf as robot_msgs ``ServoSettings`` (SI)."""
+
+    return ServoSettings(**{field: float(conf[key]) for field, key in SETTINGS_KEYS.items()})
+
+
+def settings_writes(changes: Mapping[str, Any], conf: Mapping[str, float]) -> dict[str, float]:
+    """The conf writes for a configure's ``changes`` (ServoSettings field -> value). Raises ValueError, before anything
+    is written, on a field this board lacks or a value it would refuse, clamp or snap."""
+
+    writes: dict[str, float] = {}
+    for field, value in changes.items():
+        if field not in SETTINGS_KEYS:
+            raise ValueError(f"{field} is not a setting of this board; it has {sorted(SETTINGS_KEYS)}")
+        key = SETTINGS_KEYS[field]
+        held, fault, adjusted = write(CONF_TABLE, conf, key, value)
+        if fault is not None:
+            raise ValueError(f"{field}={value}: the board refuses it ({fault.code}: {fault.message})")
+        if adjusted:
+            raise ValueError(f"{field}={value}: the board would hold {held:g} instead (outside its range)")
+        writes[key] = float(held)
+    return writes
+
+
+def settings_from_writes(writes: Mapping[str, float]) -> dict[str, float]:
+    """``settings_writes``' conf keys back to ServoSettings field names."""
+
+    fields = {key: field for field, key in SETTINGS_KEYS.items()}
+    return {fields[key]: value for key, value in writes.items()}
+
+
+__all__ = ["SETTINGS_KEYS", "from_servo_state", "settings_from_writes", "settings_writes", "to_native_command",
+           "to_servo_command", "to_servo_settings", "to_servo_state"]
