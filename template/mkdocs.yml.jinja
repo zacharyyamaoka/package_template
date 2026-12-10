@@ -49,6 +49,14 @@ markdown_extensions:
       check_paths: true
 plugins:
   - search
+  # WHY (Zach, 2026-12-10: "its to small for me to see, is there a way to display so it expands when I click it"):
+  # every diagram and image gets a full-screen button, and Alt + scroll / drag zooms and pans (Alt so the page still
+  # scrolls normally). Stock plugin, mkdocs-panzoom-plugin; it works with Material's shadow-DOM Mermaid.
+  - panzoom:
+      mermaid: true
+      images: true
+      full_screen: true
+      always_show_hint: true
 {%- if 'python' in languages %}
   - gallery:
       examples_dirs: {{ py }}examples

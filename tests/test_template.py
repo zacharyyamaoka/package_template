@@ -65,6 +65,7 @@ def test_generated_packages_pass_their_own_checks(tmp_path):
             "the domain model is generated from the code, as pseudocode and as blocks"
         home = (site / "index.html").read_text(encoding="utf-8")
         assert 'class="hero"' in home and 'class="mermaid"' in home, "the home page leads with a picture (system diagram)"
+        assert "panzoom-box" in home, "diagrams and images can be opened full screen and zoomed"
         assert "stylesheets/extra.css" in home and (site / "stylesheets" / "extra.css").exists()
         assert "--md-code-bg-color" in (site / "stylesheets" / "extra.css").read_text(encoding="utf-8"), \
             "gallery output uses Material's code colours (readable in dark mode)"
