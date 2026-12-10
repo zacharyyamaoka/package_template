@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Package graph
         run: python3 tools/package_graph.py --check
 {%- if 'python' in languages %}

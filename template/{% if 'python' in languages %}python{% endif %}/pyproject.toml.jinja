@@ -6,6 +6,8 @@ readme = "README.md"  # WHY not ../README.md: hatchling refuses a readme outside
 license = "MIT"
 authors = [{name = "{{ author }}"}]
 requires-python = ">=3.12"
+# WHY .python-version = 3.13: mkdocs-gallery 0.10.4 (its latest, 2024) uses ast.Str, removed in Python 3.14.
+# Lift the pin when it ships a fix, or when the docs move to Zensical.
 dependencies = []
 
 [dependency-groups]
