@@ -50,16 +50,26 @@ def _annotation(value) -> str:
 
 
 def _signature(function) -> str:
-    parts = []
-    for parameter in function.parameters:
-        if parameter.name in ("self", "cls"):
-            continue
-        text = parameter.name
+    """`(a, /, b: int = 1, *args, c: str, **kwargs) -> R`, with Python's parameter kinds, so the stub is valid Python."""
+    parts, slash_done, star_done = [], False, False
+    parameters = [p for p in function.parameters if p.name not in ("self", "cls")]
+    kinds = [str(getattr(p.kind, "value", p.kind)) for p in parameters]
+    for parameter, kind in zip(parameters, kinds):
+        if "positional-only" not in kind and not slash_done and "positional-only" in kinds:
+            parts.append("/")
+            slash_done = True
+        if kind == "keyword-only" and not star_done and "variadic positional" not in kinds:
+            parts.append("*")
+            star_done = True
+        prefix = "*" if kind == "variadic positional" else "**" if kind == "variadic keyword" else ""
+        text = prefix + parameter.name
         if parameter.annotation is not None:
             text += f": {_annotation(parameter.annotation)}"
-        if parameter.default is not None:
+        if parameter.default is not None and not prefix:
             text += f" = {parameter.default}"
         parts.append(text)
+    if "positional-only" in kinds and not slash_done:
+        parts.append("/")
     returns = f" -> {_annotation(function.returns)}" if function.returns is not None else ""
     return f"({', '.join(parts)}){returns}"
 
