@@ -1,0 +1,135 @@
+"""The device's configuration table as data, and the one pure rule for writing it. Stdlib only.
+
+Every real driver has one (driver_moteus ``conf_table.py``, driver_realsense ``options.py``, driver_obsbot
+``controls.py``): which keys the device holds, their default, range, step and unit, and what the device does with a
+write. The firmware twin answers ``conf get`` / ``conf set`` from it; the real backend reads the device's own table;
+replay (rung D2) checks the two agree, refusal for refusal.
+
+    from {{ module }}.conf_table import defaults, write
+    from {{ module }}.types import CONF_TABLE
+{%- if contract == 'servo' %}
+    held, fault, adjusted = write(CONF_TABLE, defaults(CONF_TABLE), "max_torque", 99.0)   # (4.0, None, True): clamped
+{%- else %}
+    held, fault, adjusted = write(CONF_TABLE, defaults(CONF_TABLE), "exposure_us", 2003)  # (2000.0, None, True): snapped
+{%- endif %}
+
+What a write can do, as data (``ConfKey.out_of_range``, ``ConfKey.step``):
+
+- **accept** it as is;
+- **snap** it to the device's grid (``step`` > 0: ``minimum + k x step``), reported as ``adjusted``;
+- **clamp** an out-of-range value to the nearest limit (``out_of_range = "clamp"``), reported as ``adjusted``;
+- **refuse** it, changing nothing: an unknown key (``UnknownKey``), a read-only key (``ReadOnly``), a value that is
+  not a finite number (``NotANumber``), or an out-of-range value on a key that refuses (``OutOfRange``).
+
+WHY a refusal is a ``Fault`` value and not an exception here (Zach, 2026-12-10: "we want to follow like functional
+programming so really the contract than is just like the data types that the driver needs to accept and produce"): a
+recorded real session replays as a comparison of replies (``replay.py``), and a refusal is one of the replies.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+OUT_OF_RANGE = ("clamp", "refuse")
+REFUSALS = ("UnknownKey", "ReadOnly", "NotANumber", "OutOfRange")
+
+
+@dataclass(frozen=True)
+class ConfKey:
+    """One row of the device's table. ``step`` 0 = any value in range; ``out_of_range`` what a value outside
+    ``[minimum, maximum]`` gets (``"clamp"`` to the nearest limit, or ``"refuse"``)."""
+
+    name: str
+    default: float
+    minimum: float
+    maximum: float
+    unit: str = ""
+    doc: str = ""
+    step: float = 0.0
+    out_of_range: str = "clamp"
+    writable: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.minimum <= self.default <= self.maximum:
+            raise ValueError(f"{self.name}: default {self.default} is outside [{self.minimum}, {self.maximum}]")
+        if self.step < 0.0 or self.out_of_range not in OUT_OF_RANGE:
+            raise ValueError(f"{self.name}: step must be >= 0 and out_of_range one of {OUT_OF_RANGE}")
+
+
+@dataclass(frozen=True)
+class Fault:
+    """Why the device refused something, or what it is faulted on. ``code`` is PascalCase (RobotDx's code style)."""
+
+    code: str
+    message: str
+
+
+class ConfError(ValueError):
+    """A refused conf write or read, raised by the I/O shells (the pure core returns the ``Fault`` instead)."""
+
+    def __init__(self, fault: Fault):
+        super().__init__(f"{fault.code}: {fault.message}")
+        self.fault = fault
+
+
+@dataclass(frozen=True)
+class ConfGet:
+    key: str
+
+
+@dataclass(frozen=True)
+class ConfSet:
+    key: str
+    value: float
+
+
+def find(table: tuple[ConfKey, ...], key: str) -> ConfKey | None:
+    return next((row for row in table if row.name == key), None)
+
+
+def defaults(table: tuple[ConfKey, ...]) -> dict[str, float]:
+    """What a device fresh from power-up (or a reset) holds."""
+
+    return {row.name: float(row.default) for row in table}
+
+
+def read(table: tuple[ConfKey, ...], conf: Mapping[str, float], key: str) -> tuple[float | None, Fault | None]:
+    """``conf get``: the value held, or the refusal of a key the device does not have."""
+
+    if find(table, key) is None:
+        return None, Fault("UnknownKey", f"no conf key {key!r}")
+    return float(conf[key]), None
+
+
+def write(table: tuple[ConfKey, ...], conf: Mapping[str, float], key: str,
+          value: object) -> tuple[float | None, Fault | None, bool]:
+    """``conf set``: ``(the value the device would hold, the refusal or None, whether it adjusted the value)``.
+
+    Pure: ``conf`` is never changed; the caller stores the held value (a refusal holds nothing).
+    """
+
+    row = find(table, key)
+    if row is None:
+        return None, Fault("UnknownKey", f"no conf key {key!r}"), False
+    if not row.writable:
+        return None, Fault("ReadOnly", f"{key} is read-only (holds {conf[key]:g} {row.unit})".rstrip()), False
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None, Fault("NotANumber", f"{key}: {value!r} is not a number"), False
+    if not math.isfinite(number):
+        return None, Fault("NotANumber", f"{key}: {value!r} is not a finite number"), False
+    held = number
+    if not row.minimum <= number <= row.maximum:
+        if row.out_of_range == "refuse":
+            return None, Fault("OutOfRange", f"{key}: {number:g} is outside [{row.minimum:g}, {row.maximum:g}]"), False
+        held = min(max(number, row.minimum), row.maximum)
+    if row.step > 0.0:
+        held = row.minimum + round((held - row.minimum) / row.step) * row.step
+        held = min(max(held, row.minimum), row.maximum)
+    return held, None, held != number
+
+
+__all__ = ["ConfError", "ConfGet", "ConfKey", "ConfSet", "Fault", "REFUSALS", "defaults", "find", "read", "write"]

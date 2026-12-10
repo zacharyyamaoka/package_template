@@ -1,0 +1,89 @@
+"""The driver's own types: what the servo takes and answers, in its own units. Frozen dataclasses, stdlib only.
+
+The real backend (``real.py``) and the firmware twin (``firmware_twin.py``) both speak these; ``messages.py`` maps
+them to robot_msgs and back (rung D1). They are the contract between the two backends (Zach, 2026-12-10: "the contract
+than is just like the data types that the driver needs to accept and produce").
+
+TODO: replace ``CONF_TABLE``'s rows with the device's real table (its manual, or a ``conf enumerate`` dump from the
+vendor tool), keeping the shape. The rows below are a minimal position servo, not any vendor's.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from .conf_table import ConfGet, ConfKey, ConfSet, Fault
+
+STOPPED, POSITION, FAULT = "stopped", "position", "fault"
+MODES = (STOPPED, POSITION, FAULT)
+
+# WHY these rows: the knobs every servo board has (robot_msgs ServoSettings: effort cap, velocity limit, watchdog) plus
+# its position loop's gains, each clamped to what the board accepts, as moteus' board clamps (driver_moteus conf_table).
+CONF_TABLE: tuple[ConfKey, ...] = (
+    ConfKey("kp", 30.0, 0.0, 1000.0, "N.m/rad", "position loop stiffness"),
+    ConfKey("kd", 1.0, 0.0, 100.0, "N.m.s/rad", "position loop damping"),
+    ConfKey("max_torque", 2.0, 0.01, 4.0, "N.m", "the cap on the loop's output torque"),
+    ConfKey("max_velocity", 5.0, 0.01, 50.0, "rad/s", "how fast the loop's setpoint may move toward the target"),
+    ConfKey("watchdog_s", 0.1, 0.001, 10.0, "s", "a position command older than this faults the board"),
+    ConfKey("control_rate_hz", 400.0, 400.0, 400.0, "Hz", "the position loop's rate", writable=False),
+)
+
+# The board's fault codes as robot_msgs ServoState.fault carries them (an int per servo; 0 = no fault).
+FAULT_CODES: dict[str, int] = {"WatchdogTimeout": 1}
+
+
+@dataclass(frozen=True)
+class Position:
+    """Hold ``position_rad``, moving there no faster than ``max_velocity``; ``max_torque_nm`` caps this command's
+    torque below the board's ``max_torque`` (None: the board's)."""
+
+    position_rad: float
+    velocity_rad_s: float = 0.0
+    max_torque_nm: float | None = None
+
+
+@dataclass(frozen=True)
+class Stop:
+    """Zero torque; also clears a fault (as a real board's stop does)."""
+
+
+Command = Position | Stop | ConfGet | ConfSet
+"""Everything the host can send the board."""
+
+
+@dataclass(frozen=True)
+class Feedback:
+    """What a query reads: the joint, the torque the loop put out, the mode and the fault (None = none)."""
+
+    position_rad: float
+    velocity_rad_s: float = 0.0
+    torque_nm: float = 0.0
+    mode: str = STOPPED
+    fault: Fault | None = None
+
+    def __post_init__(self) -> None:
+        if self.mode not in MODES:
+            raise ValueError(f"mode {self.mode!r} is not one of {MODES}")
+        if not all(math.isfinite(v) for v in (self.position_rad, self.velocity_rad_s, self.torque_nm)):
+            raise ValueError(f"feedback must be finite, got {self}")
+
+
+@dataclass(frozen=True)
+class Reply:
+    """The board's answer to one command: the feedback at receipt, the conf value held, or the refusal (``fault``).
+    ``adjusted``: the board stored a different value than was sent (a clamp or a snap)."""
+
+    command: object
+    feedback: Feedback | None = None
+    value: float | None = None
+    fault: Fault | None = None
+    adjusted: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.fault is None
+
+
+__all__ = ["CONF_TABLE", "FAULT", "FAULT_CODES", "MODES", "POSITION", "STOPPED", "Command", "ConfGet", "ConfSet",
+           "Fault", "Feedback", "Position", "Reply", "Stop"]

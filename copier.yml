@@ -51,3 +51,34 @@ py:
   type: str
   default: "{{ 'python/' if lanes else '' }}"
   when: false
+
+# WHY a kind (Zach, Daily Note 2026-12-10 "# Releasing the drivers": "It seems like we almost need a driver template
+# though ... we want each driver to basically base the same things. how do we make sure this is the case?"): a driver
+# starts with the shape driver_moteus, driver_realsense and driver_obsbot converged on (discovery, messages, a firmware
+# twin over a robot_models plant, a real backend, the robot_models part outside, replay, RobotDx diagnostics, the
+# D0-D4 success ladder), and robot_models' own conformance suite keeps it there. library = the package as before.
+kind:
+  type: str
+  help: "library (the plain package) or driver (a hardware driver: firmware twin, real backend, robot_models contract)"
+  choices: [library, driver]
+  default: library
+# WHY only the two contracts the three real drivers answer today (servo: driver_moteus; camera/rgbd: driver_realsense):
+# a contract is robot_models' (robot_models.interfaces), so a new one is added there first, then here.
+contract:
+  type: str
+  help: "Which robot_models contract the driver answers outside: servo (SERVO) or camera_rgbd (CAMERA_RGBD)"
+  choices: [servo, camera_rgbd]
+  default: servo
+  when: "{{ kind == 'driver' }}"
+# WHY a pip requirement string, empty allowed: the vendor SDK is a pinned optional dependency (the `real` extra,
+# robotparts PEP 0008 §3: a vendor update is a version bump plus the conformance tests). Empty = not chosen yet: the
+# package still works on its firmware twin, and the real backend says "no vendor SDK declared" instead of guessing.
+vendor_sdk:
+  type: str
+  help: "The vendor SDK as a pip requirement (e.g. moteus==1.0.0); empty = none yet, the real backend says so"
+  default: ""
+  when: "{{ kind == 'driver' }}"
+vendor_import:
+  type: str
+  default: "{{ vendor_sdk.split(';')[0].split('[')[0].split('=')[0].split('<')[0].split('>')[0].split('~')[0].split('!')[0].strip().replace('-', '_') }}"
+  when: false
