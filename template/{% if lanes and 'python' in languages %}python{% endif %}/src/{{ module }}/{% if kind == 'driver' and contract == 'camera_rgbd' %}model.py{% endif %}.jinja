@@ -1,0 +1,75 @@
+"""The model and the scene: the physics plugs. The firmware twin asks them for ideal pixels and depth and develops
+them with the camera's own settings; the driver implements no physics.
+
+- ``model=`` the optics and sensor: the resolution, the pinhole (``camera_info``), and the ideal image of a scene.
+- ``scene=`` what is in front of the lens: radiance and depth for a view.
+
+    from {{ module }}.model import IdealCameraModel, PatternScene
+    model, scene = IdealCameraModel(width=64, height=48), PatternScene(depth_m=0.5)
+    radiance, depth_m = model.image(scene, time_s=0.0)    # float (H, W, 3) 0..1 at the reference exposure; (H, W) m
+
+WHY plugs and not physics here (Zach, 2026-12-10: "a twin copies software, a model approximates physics"; of the
+physics behind a twin: "it belongs to robot models"): the defaults are robot_models' ``IdealCamera`` (its pinhole, its
+test pattern and flat depth plane, as driver_realsense's twin uses it). A MuJoCo scene or a measured lens plugs into
+the same protocols, and is robot_models work, never driver work.
+"""
+
+from __future__ import annotations
+
+from typing import Protocol, runtime_checkable
+
+import numpy as np
+from robot_models.interfaces import IdealCamera
+from robot_msgs.sensor import CameraInfo
+
+
+@runtime_checkable
+class Scene(Protocol):
+    """What is in front of the lens."""
+
+    def look(self, width: int, height: int, time_s: float) -> tuple[np.ndarray, np.ndarray]:
+        """``(radiance float (H, W, 3) in 0..1 at the reference exposure, depth float32 (H, W) m, 0 = no return)``."""
+        ...
+
+
+@runtime_checkable
+class CameraModel(Protocol):
+    """The optics and the sensor."""
+
+    width: int
+    height: int
+
+    def camera_info(self) -> CameraInfo: ...
+
+    def image(self, scene: Scene, time_s: float) -> tuple[np.ndarray, np.ndarray]: ...
+
+
+class PatternScene:
+    """robot_models ``IdealCamera``'s test pattern and flat depth plane as the world, read at its reference point
+    (4 ms, 0 dB, brightness x1) so the radiance is the pattern itself."""
+
+    def __init__(self, *, depth_m: float = 0.5) -> None:
+        self.depth_m = float(depth_m)
+
+    def look(self, width: int, height: int, time_s: float) -> tuple[np.ndarray, np.ndarray]:
+        camera = IdealCamera("scene", "rgbd", width=width, height=height, depth_m=self.depth_m, exposure_time=0.004,
+                             gain=0.0)
+        frame = camera.read()
+        return (np.asarray(frame.color.data, dtype=np.float32) / 255.0,
+                np.asarray(frame.depth.data, dtype=np.float32))
+
+
+class IdealCameraModel:
+    """A distortion-free pinhole (robot_models ``IdealCamera``'s, ~53 deg across) that images the scene as it is."""
+
+    def __init__(self, *, width: int = 64, height: int = 48) -> None:
+        self.width, self.height = int(width), int(height)
+
+    def camera_info(self) -> CameraInfo:
+        return IdealCamera("optics", "rgbd", width=self.width, height=self.height).camera_info()
+
+    def image(self, scene: Scene, time_s: float) -> tuple[np.ndarray, np.ndarray]:
+        return scene.look(self.width, self.height, time_s)
+
+
+__all__ = ["CameraModel", "IdealCameraModel", "PatternScene", "Scene"]

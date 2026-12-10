@@ -1,0 +1,178 @@
+"""The firmware twin: what runs ON the camera, as data and pure functions, plus a thin I/O shell.
+
+WHY "firmware twin" (Zach, 2026-12-10: "a twin copies software, a model approximates physics"): this copies the
+camera's software (its option table, which snaps and refuses; its frame clock; how exposure and gain develop the
+sensor's signal into pixels), never the world it looks at. The optics are the **model** and the world is the
+**scene** (``model.py``), plugged in with ``FirmwareTwin(model=..., scene=...)``: robot_models' ``IdealCamera`` by
+default.
+
+The core is pure functions over a frozen ``FirmwareState`` (Zach, 2026-12-10: "we want to follow like functional
+programming so really the contract than is just like the data types that the driver needs to accept and produce"):
+
+    state = initial_state()                                      # what a camera fresh from power-up holds
+    state, reply = step(state, ConfSet("exposure_us", 2003))     # reply.value 2000.0, reply.adjusted: snapped
+    state, reply = step(state, ConfSet("exposure_us", 1e6))      # reply.fault OutOfRange; state unchanged
+    state, reply = step(state, Capture())                        # reply.frame_number / stamp_s: the frame now due
+    rgb, depth_m = develop(radiance, depth_m, state.conf)        # exposure and gain applied to the model's pixels
+
+Each returns a new state and leaves its input untouched. ``FirmwareTwin`` is the shell: it holds one state, the model
+and the scene, and turns a ``Capture`` into a ``Frame``.
+
+What the camera does (TODO: replace with the real device's rules, keeping the shape):
+
+- ``ConfSet`` answers from ``types.CONF_TABLE`` (``conf_table.write``): accept, snap to the step, or refuse (out of
+  range, read-only, unknown, not a number) and hold nothing.
+- Pixels: radiance x (exposure / ``REFERENCE_EXPOSURE_US``) x 10^(gain / 20), clipped at full scale, as 8-bit.
+- ``Reset`` returns the live options to the stored ones; the clock keeps running (stamps never go backwards).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, fields, replace
+from types import MappingProxyType
+
+import numpy as np
+from robot_msgs.sensor import CameraInfo
+
+from .conf_table import ConfError, ConfGet, ConfSet, Fault, defaults, read, write
+from .model import CameraModel, IdealCameraModel, PatternScene, Scene
+from .types import CONF_TABLE, REFERENCE_EXPOSURE_US, CameraConfig, Capture, Command, Frame, Reply, Reset
+
+
+@dataclass(frozen=True)
+class FirmwareState:
+    """Everything the camera holds: its live options, the stored ones a reset returns to, and its frame clock."""
+
+    conf: Mapping[str, float]
+    stored: Mapping[str, float]
+    frame_number: int = 0
+    time_s: float = 0.0
+
+
+def _frozen(conf: Mapping[str, float]) -> Mapping[str, float]:
+    return MappingProxyType(dict(conf))
+
+
+def initial_state(conf: Mapping[str, float] | None = None) -> FirmwareState:
+    """A camera fresh from power-up: the table's defaults, then ``conf``'s writes (a refused one raises ConfError)."""
+
+    held = defaults(CONF_TABLE)
+    for key, value in (conf or {}).items():
+        stored, fault, _ = write(CONF_TABLE, held, key, value)
+        if fault is not None:
+            raise ConfError(fault)
+        held[key] = stored
+    return FirmwareState(conf=_frozen(held), stored=_frozen(held))
+
+
+def config(state: FirmwareState) -> CameraConfig:
+    """What a read-back reports now."""
+
+    return CameraConfig(exposure_us=state.conf["exposure_us"], gain_db=state.conf["gain_db"],
+                        frame_rate_hz=state.conf["frame_rate_hz"])
+
+
+def receive(state: FirmwareState, command: Command) -> tuple[FirmwareState, Reply]:
+    """What the camera would hold after ``command``, and its answer."""
+
+    if isinstance(command, ConfGet):
+        value, fault = read(CONF_TABLE, state.conf, command.key)
+        return state, Reply(command, value=value, fault=fault)
+    if isinstance(command, ConfSet):
+        held, fault, adjusted = write(CONF_TABLE, state.conf, command.key, command.value)
+        if fault is not None:
+            return state, Reply(command, fault=fault)
+        return (replace(state, conf=_frozen({**state.conf, command.key: held})),
+                Reply(command, value=held, adjusted=adjusted))
+    if isinstance(command, Capture):
+        number, stamp = state.frame_number + 1, state.time_s + 1.0 / state.conf["frame_rate_hz"]
+        return replace(state, frame_number=number, time_s=stamp), Reply(command, frame_number=number, stamp_s=stamp)
+    if isinstance(command, Reset):
+        return replace(state, conf=state.stored, frame_number=0), Reply(command)
+    return state, Reply(command, fault=Fault("UnknownCommand", f"the camera has no command {command!r}"))
+
+
+def step(state: FirmwareState, command: Command) -> tuple[FirmwareState, Reply]:
+    """One command in: the camera's new state and its reply. Pure: ``state`` is never changed."""
+
+    held, reply = receive(state, command)
+    state = held  # MUTATION-POINT: command applied
+    return state, reply
+
+
+def develop(radiance: np.ndarray, depth_m: np.ndarray, conf: Mapping[str, float]) -> tuple[np.ndarray, np.ndarray]:
+    """The camera's pixels from the model's ideal image: exposure and gain applied, clipped, 8-bit. Pure."""
+
+    scale = conf["exposure_us"] / REFERENCE_EXPOSURE_US * 10.0 ** (conf["gain_db"] / 20.0)
+    rgb = np.round(np.clip(np.asarray(radiance, dtype=float) * scale, 0.0, 1.0) * 255.0).astype(np.uint8)
+    return rgb, np.asarray(depth_m, dtype=np.float32).copy()
+
+
+class FirmwareTwin:
+    """The I/O shell: one ``FirmwareState``, the model and the scene, behind the same API as the real backend.
+
+    Time is virtual: each ``capture()`` is the next frame, one frame period after the last.
+    """
+
+    environment = "sim"
+    simulated = True
+
+    def __init__(self, conf: Mapping[str, float] | None = None, *, model: CameraModel | None = None,
+                 scene: Scene | None = None) -> None:
+        self.model = model if model is not None else IdealCameraModel()
+        self.scene = scene if scene is not None else PatternScene()
+        self.state = initial_state(conf)
+
+    def send(self, command: Command) -> Reply:
+        self.state, reply = step(self.state, command)
+        return reply
+
+    def capture(self, timeout_s: float = 5.0) -> Frame:
+        reply = self.send(Capture())
+        radiance, depth_m = self.model.image(self.scene, reply.stamp_s)
+        rgb, depth_m = develop(radiance, depth_m, self.state.conf)
+        return Frame(rgb=rgb, depth_m=depth_m, stamp_s=reply.stamp_s, frame_number=reply.frame_number,
+                     exposure_us=self.state.conf["exposure_us"], gain_db=self.state.conf["gain_db"])
+
+    def camera_info(self) -> CameraInfo:
+        return self.model.camera_info()
+
+    def read_back(self) -> CameraConfig:
+        return config(self.state)
+
+    def apply(self, wanted: CameraConfig) -> None:
+        """Push every changed option. A refused one raises ConfError and nothing is changed (all are checked first)."""
+
+        current = config(self.state)
+        changes = {item.name: getattr(wanted, item.name) for item in fields(wanted)
+                   if getattr(wanted, item.name) != getattr(current, item.name)}
+        for key, value in changes.items():
+            _, fault, _ = write(CONF_TABLE, self.state.conf, key, value)
+            if fault is not None:
+                raise ConfError(fault)
+        for key, value in changes.items():
+            self.conf_set(key, value)
+
+    def reset(self) -> None:
+        self.send(Reset())
+
+    def conf_get(self, key: str) -> float:
+        reply = self.send(ConfGet(key))
+        if reply.fault is not None:
+            raise ConfError(reply.fault)
+        return float(reply.value)
+
+    def conf_set(self, key: str, value: float) -> float:
+        """Write one option; returns the value the camera holds (snapped). Raises ConfError on a refusal."""
+
+        reply = self.send(ConfSet(key, value))
+        if reply.fault is not None:
+            raise ConfError(reply.fault)
+        return float(reply.value)
+
+    def close(self) -> None:
+        pass
+
+
+__all__ = ["FirmwareState", "FirmwareTwin", "config", "develop", "initial_state", "receive", "step"]

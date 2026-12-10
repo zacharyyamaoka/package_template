@@ -1,0 +1,86 @@
+"""The driver's own types: what the camera takes and answers, in its own units. Frozen dataclasses.
+
+The real backend (``real.py``) and the firmware twin (``firmware_twin.py``) both speak these; ``messages.py`` maps
+them to robot_msgs and back (rung D1). They are the contract between the two backends (Zach, 2026-12-10: "the contract
+than is just like the data types that the driver needs to accept and produce").
+
+TODO: replace ``CONF_TABLE``'s rows with the camera's real option table (its manual, or the vendor tool's option
+dump), keeping the shape. The rows below are a minimal RGBD camera, not any vendor's.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .conf_table import ConfGet, ConfKey, ConfSet, Fault
+
+# WHY these rows: the knobs every camera has (robot_msgs CameraSettings: exposure, gain, frame rate), each with the
+# behaviour real cameras show: exposure snaps to the sensor's line-time grid and refuses out of range (as RealSense's
+# option table does, driver_realsense options.py), gain snaps to its step, the frame rate is fixed while streaming.
+CONF_TABLE: tuple[ConfKey, ...] = (
+    ConfKey("exposure_us", 4000.0, 10.0, 100000.0, "us", "sensor integration time", step=10.0, out_of_range="refuse"),
+    ConfKey("gain_db", 0.0, 0.0, 24.0, "dB", "analog gain", step=0.5, out_of_range="refuse"),
+    ConfKey("frame_rate_hz", 30.0, 30.0, 30.0, "Hz", "frames per second", writable=False),
+)
+
+REFERENCE_EXPOSURE_US = 4000.0
+"""The exposure (at 0 dB) at which the model's pixels are drawn: a frame at this setting shows them as they are."""
+
+
+@dataclass(frozen=True)
+class Capture:
+    """Take the next frame."""
+
+
+@dataclass(frozen=True)
+class Reset:
+    """Restart the camera: the live options return to the stored ones (a real camera's hardware reset)."""
+
+
+Command = Capture | Reset | ConfGet | ConfSet
+"""Everything the host can send the camera."""
+
+
+@dataclass(frozen=True)
+class CameraConfig:
+    """What the camera holds now, in its units."""
+
+    exposure_us: float
+    gain_db: float
+    frame_rate_hz: float
+
+
+@dataclass(frozen=True, eq=False)
+class Frame:
+    """One aligned colour + depth frame: ``rgb`` uint8 (H, W, 3), ``depth_m`` float32 (H, W) metres (0 = no return),
+    stamped on the camera's clock, with the exposure and gain it was taken at."""
+
+    rgb: np.ndarray
+    depth_m: np.ndarray
+    stamp_s: float
+    frame_number: int
+    exposure_us: float
+    gain_db: float
+
+
+@dataclass(frozen=True)
+class Reply:
+    """The camera's answer to one command: the conf value held or the refusal (``fault``); for a ``Capture``, which
+    frame is due and when. ``adjusted``: the camera stored a different value than was sent (a snap)."""
+
+    command: object
+    value: float | None = None
+    fault: Fault | None = None
+    adjusted: bool = False
+    frame_number: int | None = None
+    stamp_s: float | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.fault is None
+
+
+__all__ = ["CONF_TABLE", "REFERENCE_EXPOSURE_US", "CameraConfig", "Capture", "Command", "ConfGet", "ConfSet", "Fault",
+           "Frame", "Reply", "Reset"]

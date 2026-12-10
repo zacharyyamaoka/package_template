@@ -1,0 +1,35 @@
+"""Rung D1's pure half: robot_msgs <-> this driver's types and back, exactly."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from robot_msgs.sensor import CameraSettings
+
+from {{ module }} import messages
+from {{ module }}.types import CameraConfig, Frame
+
+
+def test_frames_round_trip_through_rgbd_frame():
+    rgb = np.arange(4 * 6 * 3, dtype=np.uint8).reshape(4, 6, 3)
+    depth = np.linspace(0.2, 1.0, 24, dtype=np.float32).reshape(4, 6)
+    frame = Frame(rgb=rgb, depth_m=depth, stamp_s=1.25, frame_number=7, exposure_us=2000.0, gain_db=1.5)
+    rgbd = messages.to_rgbd_frame(frame, frame_id="front_optical")
+    assert (rgbd.color.encoding, rgbd.depth.encoding) == ("rgb8", "32FC1")
+    back = messages.from_rgbd_frame(rgbd)
+    assert np.array_equal(back.rgb, rgb) and np.array_equal(back.depth_m, depth)
+    assert (back.stamp_s, back.frame_number, back.exposure_us, back.gain_db) == (1.25, 7, 2000.0, 1.5)
+
+
+def test_config_round_trips_through_camera_settings():
+    config = CameraConfig(exposure_us=2000.0, gain_db=6.0, frame_rate_hz=30.0)
+    settings = messages.to_camera_settings(config)
+    assert settings.exposure_time == pytest.approx(0.002, rel=1e-12) and settings.gain == 6.0
+    other = CameraConfig(exposure_us=4000.0, gain_db=0.0, frame_rate_hz=30.0)
+    assert messages.from_camera_settings(settings, other) == config
+    assert messages.from_camera_settings(CameraSettings(gain=3.0), config) == CameraConfig(2000.0, 3.0, 30.0)
+
+
+def test_a_setting_the_camera_lacks_is_refused():
+    with pytest.raises(ValueError, match="white_balance"):
+        messages.from_camera_settings(CameraSettings(white_balance=5000.0), CameraConfig(4000.0, 0.0, 30.0))
