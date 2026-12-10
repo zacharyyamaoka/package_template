@@ -3,38 +3,112 @@ The firmware twin, no hardware
 ==============================
 
 {% if contract == 'servo' -%}
-The board's own position loop over robot_models' joint model: command a step, watch the joint follow at no more than
-``max_velocity``, then see the table clamp a write.
+The board's own position loop over robot_models' joint model: command a 60° move and watch the joint follow at no
+more than ``max_velocity``, with the loop's overshoot and settle in position, velocity and torque; then see the table
+clamp a write.
 {%- else -%}
-The camera's own option table over robot_models' ideal camera: snap a write, refuse one, and see exposure reach the
-pixels.
+The camera's own option table over robot_models' ideal camera: snap a write, refuse one, then plug in a scene (a box on a
+table) and take a frame at a short and a long exposure. Exposure changes the colour image; the depth image stays the same.
 {%- endif %}
 """
+
+# WHY a figure (Zach, /rate bad 2026-12-10: "please ensure that all the gallery thumbnails show something sensible"):
+# the gallery card is this example's last figure. Angles are shown in degrees; the data stays SI.
+{% if contract == 'servo' %}import math
+
+{% endif %}import matplotlib.pyplot as plt
 
 from {{ module }}.driver import open_driver
 {%- if contract == 'servo' %}
 from {{ module }}.types import Position
 
+plt.rcParams.update({"font.size": 11})
+
 servo = open_driver("firmware_twin")
-for tick in range(1, 31):
-    servo.send(Position(0.5))
-    servo.advance(0.01)
-    if tick % 5 == 0:
-        feedback = servo.query()
-        print(f"t={tick * 10:3d} ms  joint {feedback.position_rad:+.3f} rad  torque {feedback.torque_nm:+.3f} N.m")
+TICK_S = 1.0 / 400.0
+MOVE_AT_S, TARGET_RAD = 0.05, math.radians(60.0)
+times_s, command_rad, position_rad, velocity_rad_s, torque_nm = [], [], [], [], []
+for tick in range(int(0.6 / TICK_S)):
+    time_s = tick * TICK_S
+    target_rad = TARGET_RAD if time_s >= MOVE_AT_S else 0.0
+    servo.send(Position(target_rad))  # sent every tick, inside the board's watchdog
+    servo.advance(TICK_S)
+    feedback = servo.query()
+    times_s.append(time_s + TICK_S)
+    command_rad.append(target_rad)
+    position_rad.append(feedback.position_rad)
+    velocity_rad_s.append(feedback.velocity_rad_s)
+    torque_nm.append(feedback.torque_nm)
 
+overshoot_deg = math.degrees(max(position_rad) - TARGET_RAD)
+print(f"commanded 60.0 deg, peak {math.degrees(max(position_rad)):.1f} deg (overshoot {overshoot_deg:+.2f} deg), "
+      f"final {math.degrees(position_rad[-1]):.2f} deg")
 print("max_torque 99 N.m is held as", servo.conf_set("max_torque", 99.0), "N.m")
-{%- else %}
-from {{ module }}.conf_table import ConfError
 
-camera = open_driver("firmware_twin")
+time_ms = [t * 1000.0 for t in times_s]
+figure, (position_axis, velocity_axis, torque_axis) = plt.subplots(3, 1, figsize=(6.4, 4), sharex=True,
+                                                                     constrained_layout=True)
+position_axis.plot(time_ms, [math.degrees(v) for v in command_rad], "--", color="0.4", label="command")
+position_axis.plot(time_ms, [math.degrees(v) for v in position_rad], color="C0", label="joint")
+position_axis.set_ylabel("pos (°)")
+position_axis.legend(loc="lower right", fontsize=10)
+position_axis.set_title(f"Firmware twin: 60° move, overshoot {overshoot_deg:+.1f}°")
+velocity_axis.plot(time_ms, [math.degrees(v) for v in velocity_rad_s], color="C1")
+velocity_axis.set_ylabel("vel (°/s)")
+torque_axis.plot(time_ms, torque_nm, color="C2")
+torque_axis.set_ylabel("torque (N·m)")
+torque_axis.set_xlabel("time (ms)")
+for axis in (position_axis, velocity_axis, torque_axis):
+    axis.grid(alpha=0.3)
+plt.show()
+{%- else %}
+import numpy as np
+
+from {{ module }}.conf_table import ConfError
+from {{ module }}.model import IdealCameraModel, PatternScene
+
+plt.rcParams.update({"font.size": 11})
+
+
+class BoxOnTable:
+    """A scene (the ``scene=`` plug): robot_models' test pattern on a table 0.60 m away, with a grey box whose top is
+    0.45 m away, so depth has something to show."""
+
+    def look(self, width, height, time_s):
+        radiance, _ = PatternScene().look(width, height, time_s)
+        depth_m = np.full((height, width), 0.60, dtype=np.float32)
+        rows, columns = slice(height // 4, 3 * height // 4), slice(width // 3, 2 * width // 3)
+        depth_m[rows, columns] = 0.45
+        radiance = radiance.copy()
+        radiance[rows, columns] = 0.5
+        return radiance, depth_m
+
+
+camera = open_driver("firmware_twin", model=IdealCameraModel(width=128, height=96), scene=BoxOnTable())
 print("exposure 2003 us is held as", camera.conf_set("exposure_us", 2003), "us")
 try:
     camera.conf_set("exposure_us", 1_000_000)
 except ConfError as refusal:
     print("refused:", refusal)
-for exposure_us in (1000, 2000, 4000):
+
+frames = []
+for exposure_us in (1000, 4000):
     camera.conf_set("exposure_us", exposure_us)
     frame = camera.capture()
-    print(f"exposure {exposure_us:5d} us -> mean level {frame.rgb.mean():6.1f}, depth {frame.depth_m.mean():.2f} m")
+    frames.append(frame)
+    print(f"exposure {exposure_us:5d} us -> mean level {frame.rgb.mean():6.1f}, depth {frame.depth_m.mean():.3f} m")
+print("depth identical at both exposures:", bool(np.array_equal(frames[0].depth_m, frames[1].depth_m)))
+
+figure, axes = plt.subplots(2, 2, figsize=(6.4, 4), constrained_layout=True)
+for column, frame in enumerate(frames):
+    colour_axis, depth_axis = axes[0, column], axes[1, column]
+    colour_axis.imshow(frame.rgb)
+    colour_axis.set_title(f"colour, {frame.exposure_us / 1000:g} ms (mean {frame.rgb.mean():.0f})")
+    depth_image = depth_axis.imshow(frame.depth_m, cmap="viridis", vmin=0.40, vmax=0.65)
+    depth_axis.set_title(f"depth, {frame.exposure_us / 1000:g} ms (mean {frame.depth_m.mean():.3f} m)")
+    for axis in (colour_axis, depth_axis):
+        axis.set_xticks([])
+        axis.set_yticks([])
+figure.colorbar(depth_image, ax=axes[1, :], label="depth (m)", shrink=0.9)
+plt.show()
 {%- endif %}
