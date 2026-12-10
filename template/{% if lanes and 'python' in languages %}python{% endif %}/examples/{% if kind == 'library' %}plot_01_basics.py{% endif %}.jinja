@@ -2,9 +2,19 @@
 01 · The basics
 ===============
 
-The smallest useful call. The first line of this docstring is the card's title; the rest is its caption.
+The smallest useful call, and a picture of what it returns. The first line of this docstring is the card's title;
+the rest is its caption. Every example draws its real result, so its gallery card shows it.
 """
+
+import matplotlib.pyplot as plt
 
 import {{ module }}
 
-print({{ module }}.hello("world"))
+greeting = {{ module }}.hello("world")
+print(greeting)
+
+figure, axes = plt.subplots(figsize=(6.4, 4))  # 16:10, the shape of a gallery card, so the picture fills it
+axes.axis("off")
+axes.text(0.5, 0.62, '{{ module }}.hello("world")', ha="center", fontsize=14, family="monospace", color="#555")
+axes.text(0.5, 0.25, greeting, ha="center", fontsize=22, weight="bold")
+plt.show()

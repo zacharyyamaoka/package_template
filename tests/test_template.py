@@ -77,6 +77,23 @@ def test_generated_packages_pass_their_own_checks(tmp_path):
     assert "pkg-b" in used_by and "the shouting" in used_by, "Used by is the reverse of the other package's built_on"
 
 
+def test_gallery_cards_show_a_picture(tmp_path):
+    """Every gallery card shows the example's real figure, never the placeholder; thumbnails are not pan & zoom boxes.
+
+    WHY (Zach, /rate bad 2026-12-10: "please ensure that all the gallery thumbnails show something sensible").
+    """
+    package = render(tmp_path, "pkg-g", '["python"]')
+    docs = run(package, "uv", "run", "--project", ".", "--group", "docs", "mkdocs", "build", "--strict")
+    assert docs.returncode == 0, docs.stdout[-2000:] + docs.stderr[-2000:]
+    index = (package / "site" / "gallery" / "index.html").read_text(encoding="utf-8")
+    assert 'class="pz-ignore"' in index and "panzoom-box" not in index, "cards are links, not zoom boxes"
+    assert (package / "docs" / "gallery" / "images" / "mkd_glr_plot_01_basics_001.png").exists()
+    # The ruler goes red: an example that only prints fails the strict build, naming itself.
+    (package / "examples" / "plot_02_text_only.py").write_text('"""\n02 · Only text\n===============\n\nPrints.\n"""\nprint("hi")\n')
+    docs = run(package, "uv", "run", "--project", ".", "--group", "docs", "mkdocs", "build", "--strict")
+    assert docs.returncode != 0 and "plot_02_text_only" in docs.stdout + docs.stderr
+
+
 def test_graph_check_goes_red_when_built_on_drifts(tmp_path):
     package = render(tmp_path, "pkg-c", '["python"]')
     assert run(package, "python3", "tools/package_graph.py", "--check").returncode == 0
