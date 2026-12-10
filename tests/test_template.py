@@ -1,0 +1,55 @@
+"""Render the template the way a new package would, then hold the generated package to its own checks:
+its tests, the package-graph check (Built on and Used by both ways), and a --strict docs build.
+
+    uv run --with copier --with pytest pytest -q tests/        (slow: installs the docs stack once)
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+TEMPLATE = Path(__file__).resolve().parents[1]
+
+
+def render(root: Path, name: str, languages: str, built_on: str = "") -> Path:
+    target = root / name
+    subprocess.run(["copier", "copy", "--trust", "--defaults", "--vcs-ref=HEAD", "-d", f"name={name}",
+                    "-d", f"one_line={name}: text in → text out", "-d", f"languages={languages}",
+                    str(TEMPLATE), str(target)], check=True, capture_output=True)
+    if built_on:
+        with (target / "package.toml").open("a", encoding="utf-8") as manifest:
+            manifest.write(built_on)
+    return target
+
+
+def run(cwd: Path, *command: str) -> subprocess.CompletedProcess:
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True,
+                          env={**os.environ, "NO_MKDOCS_2_WARNING": "1", "VIRTUAL_ENV": ""})
+
+
+def test_generated_packages_pass_their_own_checks(tmp_path):
+    first = render(tmp_path, "pkg-a", '["python","js"]')
+    second = render(tmp_path, "pkg-b", '["python"]',
+                    '\n[[built_on]]\nname = "pkg-a"\nkind = "ours"\nfor = "the shouting"\n')
+    assert (first / "js" / "package.json").exists() and not (second / "js").exists()
+    assert not (first / "cpp").exists(), "a lane that was not asked for is not rendered"
+    for package in (first, second):
+        assert run(package, "python3", "tools/package_graph.py", "--write", "--roots", str(tmp_path)).returncode == 0
+        graph = run(package, "python3", "tools/package_graph.py", "--check")
+        assert graph.returncode == 0, graph.stderr
+        tests = run(package, "uv", "run", "--project", "python", "--group", "dev", "pytest", "-q", "python/tests")
+        assert tests.returncode == 0, tests.stdout + tests.stderr
+        docs = run(package, "uv", "run", "--project", "python", "--group", "docs", "mkdocs", "build", "--strict")
+        assert docs.returncode == 0, docs.stdout[-2000:] + docs.stderr[-2000:]
+    used_by = (first / "README.md").read_text(encoding="utf-8").split("## Used by")[1]
+    assert "pkg-b" in used_by and "the shouting" in used_by, "Used by is the reverse of the other package's built_on"
+
+
+def test_graph_check_goes_red_when_built_on_drifts(tmp_path):
+    package = render(tmp_path, "pkg-c", '["python"]')
+    assert run(package, "python3", "tools/package_graph.py", "--check").returncode == 0
+    with (package / "package.toml").open("a", encoding="utf-8") as manifest:
+        manifest.write('\n[[built_on]]\nname = "numpy"\nkind = "stock"\nfor = "arrays"\n')
+    assert run(package, "python3", "tools/package_graph.py", "--check").returncode == 1
