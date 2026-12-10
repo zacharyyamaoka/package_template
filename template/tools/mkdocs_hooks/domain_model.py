@@ -97,6 +97,11 @@ def _diagram(objects: list, module_name: str) -> str:
     lines = ["classDiagram", "  direction LR"]
     edges = set()
     for cls in classes:
+        # WHY inheritance edges (2026-12-10, dataclass_values: FloatValue is a Value but drew as an unlinked box).
+        for base in cls.bases:
+            base_name = str(base).split(".")[-1].split("[")[0]
+            if base_name in names and base_name != cls.name:
+                edges.add(f"  {base_name} <|-- {cls.name}")
         lines.append(f"  class {cls.name} {{")
         for field in _fields(cls):
             annotation = _annotation(field.annotation)
