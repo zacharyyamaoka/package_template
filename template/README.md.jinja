@@ -15,14 +15,14 @@ sections verbatim (pymdownx.snippets), so they are written once. Headings are th
 {{ summary }}
 {%- endif %}
 
-📖 **[Docs](https://{{ owner }}.github.io/{{ name }}/)** · [Gallery](https://{{ owner }}.github.io/{{ name }}/gallery/) · [API](https://{{ owner }}.github.io/{{ name }}/reference/) · [Decisions](https://{{ owner }}.github.io/{{ name }}/peps/)
+📖 **[Docs](https://{{ owner }}.github.io/{{ repo }}/)** · [Gallery](https://{{ owner }}.github.io/{{ repo }}/gallery/) · [API](https://{{ owner }}.github.io/{{ repo }}/reference/) · [Decisions](https://{{ owner }}.github.io/{{ repo }}/peps/)
 <!-- --8<-- [end:overview] -->
 
 ## Quick start
 
 <!-- --8<-- [start:quickstart] -->
 ```bash
-pip install "{{ name }} @ git+https://github.com/{{ owner }}/{{ name }}{{ '#subdirectory=python' if lanes else '' }}"
+pip install "{{ name }} @ git+https://github.com/{{ owner }}/{{ repo }}{{ '#subdirectory=python' if lanes else '' }}"
 ```
 {% if kind == 'driver' and contract == 'servo' %}
 No hardware and no vendor SDK needed: the firmware twin runs the board's own loop over robot_models' joint model.

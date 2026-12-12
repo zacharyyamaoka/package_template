@@ -207,3 +207,12 @@ def test_template_used_by_lists_every_generated_package_once(tmp_path):
     assert [row["name"] for row in rows] == ["pkg-x"], rows
     assert rows[0]["kind"] == "driver" and rows[0]["commit"] == "abc1234"
     assert users_module.table(rows).startswith("| Part | Kind | What it is | Template |")
+
+
+def test_links_use_the_snake_case_repo_name(tmp_path):
+    """GitHub repos are snake_case while distributions are kebab: links built from the kebab name 404'd (2026-12-11)."""
+    package = render(tmp_path, "pkg-snake", "[python]")
+    for path in ("README.md", "mkdocs.yml", "package.toml"):
+        text = (package / path).read_text(encoding="utf-8")
+        assert "github.com/zacharyyamaoka/pkg_snake" in text or "github.io/pkg_snake" in text, path
+        assert "github.com/zacharyyamaoka/pkg-snake" not in text and "github.io/pkg-snake" not in text, path
