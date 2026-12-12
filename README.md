@@ -22,3 +22,9 @@ Inside a package, `uvx copier update --trust` pulls template changes and keeps t
 `tests/test_template.py` renders the template into a temp dir and runs the generated package's tests, graph check and
 strict docs build;
 `tests/test_driver_kind.py` renders both driver contracts, runs their tests, and checks a twin that drops commands goes red.
+
+## GitHub About link
+
+Every repo's About link points at its docs site: `python3 ~/package_template/tools/link_docs_homepage.py --apply`
+(dry run without `--apply`). New packages try it at `copier copy`; the daily user timer `link-docs-homepage.timer`
+(`tools/systemd/`) links any site that went live since. Only URLs answering 200 are linked; custom homepages are kept.

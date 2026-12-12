@@ -1,0 +1,6 @@
+[Unit]
+Description=Point every GitHub repo's About link at its docs site (package_template/tools/link_docs_homepage.py)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/package_template/tools/link_docs_homepage.py --apply
