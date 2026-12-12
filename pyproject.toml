@@ -1,0 +1,40 @@
+# The package-standard linter: is a package still in the shape package_template gives it?
+# WHY a repo-review plugin (stock, scientific-python/repo-review), not a hand-rolled checker: it already has the check
+# protocol, terminal/HTML/JSON/SVG reports, --select/--ignore and per-repo `[tool.repo-review] ignore = [...]`.
+# Run it:  uvx --from git+https://github.com/zacharyyamaoka/package_template package-standard [path]
+[project]
+name = "package-standard"
+version = "0.1.0"
+description = "Lint a package against Zach's package standard (package_template), as a repo-review plugin"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = [
+    "repo-review[cli]>=0.12",
+    "copier>=9.4",
+    "pyyaml>=6",
+]
+
+[project.scripts]
+package-standard = "package_standard.cli:main"
+
+[project.entry-points."repo_review.checks"]
+package_standard = "package_standard.checks:repo_review_checks"
+
+[project.entry-points."repo_review.fixtures"]
+standard = "package_standard.fixtures:standard"
+
+[project.entry-points."repo_review.families"]
+package_standard = "package_standard.checks:repo_review_families"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/package_standard"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/package_standard", "pyproject.toml", "README.md"]
+
+[dependency-groups]
+dev = ["pytest>=8"]

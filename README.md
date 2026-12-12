@@ -51,3 +51,30 @@ Every package generated from this template, found by its own `.copier-answers.ym
 Every repo's About link points at its docs site: `python3 ~/package_template/tools/link_docs_homepage.py --apply`
 (dry run without `--apply`). New packages try it at `copier copy`; the daily user timer `link-docs-homepage.timer`
 (`tools/systemd/`) links any site that went live since. Only URLs answering 200 are linked; custom homepages are kept.
+
+## The package-standard linter
+
+Is a package still in the standard's shape? Run, from anywhere:
+
+```bash
+uvx --from git+https://github.com/zacharyyamaoka/package_template package-standard ~/my-package
+```
+
+It is a [repo-review](https://github.com/scientific-python/repo-review) plugin (`src/package_standard/`), so it takes
+repo-review's options (`--format html`, `--show err`, `--ignore PS102`). The yardstick is this template rendered with the
+package's own `.copier-answers.yml`, so the rules follow the template with no edit to the linter. Default: the newest
+template; `--pinned`: the version the package records (what each package's CI runs, as a job the deploy does not wait
+for). A deliberate exception: `[tool.repo-review] ignore = ["PSnnn"]` in the package's pyproject.toml, with a WHY.
+
+| Id | Checks |
+|---|---|
+| PS001 | made from package_template (`.copier-answers.yml`) |
+| PS002 | on the newest template version |
+| PS101 | every file the standard gives a package is there (starter src/, tests/, examples/ excepted) |
+| PS102 | template machinery (tools/, mkdocs hooks, docs CSS/JS, docs workflow) is byte-identical to the template |
+| PS201–PS205 | README is the card: `##` sections, hero, bold one-line, links row + snippet markers, ends with `MIT` |
+| PS301–PS303 | package.toml schema, `built_on` entries, Built on / Used by current (`package_graph.py --check`) |
+| PS401–PS402 | mkdocs.yml tabs, hooks, plugins, `site_url` = package.toml docs; GitHub About links the docs |
+| PS501–PS502 | pyproject docs group pins the template's; LICENSE is MIT |
+
+`tests/test_package_standard.py`: a fresh package passes, and each departure fails exactly its own check.
