@@ -13,6 +13,9 @@ _tasks:
   # on a machine without the vault.
   - "test -f $HOME/zach_brain/Settings/Scripts/decisions.py && python3 $HOME/zach_brain/Settings/Scripts/decisions.py agents \"$PWD\" --write || echo 'decisions.py not found: run its agents command later'"
   - "[ \"$(dirname \"$PWD\")\" = \"$HOME\" ] && test -f $HOME/zach_brain/Settings/Scripts/decisions.py && python3 $HOME/zach_brain/Settings/Scripts/decisions.py mount || true"
+  # WHY (Zach, 2026-12-11: "All my repos should link there"): GitHub's About link points at the docs site. Best effort
+  # here (the repo or site may not exist yet); the daily timer link-docs-homepage.timer catches it once the site is live.
+  - "python3 {{ _copier_conf.src_path }}/tools/link_docs_homepage.py --apply {{ name }} >/dev/null 2>&1 || true"
 
 name:
   type: str
