@@ -185,3 +185,25 @@ def test_used_by_counts_pyproject_dependents_once_each(tmp_path):
         assert used_by.count(user) == 1, f"{user} listed exactly once:\n{used_by}"
         assert how in used_by, f"{user}: {how!r}"
     assert "near-miss" not in used_by and "pkg-d-fix" not in used_by and "lane" not in used_by.replace("lanes-user", "")
+    assert "| Part | Kind | Used for |" in used_by, "Used by is a table, the same columns as Built on (Zach, 2026-12-11)"
+
+
+def test_template_used_by_lists_every_generated_package_once(tmp_path):
+    """The template's own README "Used by": each package registers itself by its `.copier-answers.yml` (Zach,
+    2026-12-11: "all the repos using the stock repo should ... register themselves on my stock repo page")."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("template_users", TEMPLATE / "tools" / "template_users.py")
+    users_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(users_module)
+    home = tmp_path / "home"
+    answers = "_commit: abc1234\n_src_path: gh:zacharyyamaoka/package_template\nkind: driver\nname: pkg-x\none_line: x in, y out\n"
+    fake_repo(home / "pkg_x", "", package_toml='schema = "package/1"\nname = "pkg-x"\none_line = "x in, y out"\n')
+    (home / "pkg_x" / ".copier-answers.yml").write_text(answers)
+    subprocess.run(["git", "-C", str(home / "pkg_x"), "worktree", "add", "-q", str(home / "pkg_x-lane")], check=True)
+    (home / "pkg_x-lane" / ".copier-answers.yml").write_text(answers)
+    fake_repo(home / "other", "", pyproject='[project]\nname = "other"\n')
+    (home / "other" / ".copier-answers.yml").write_text("_src_path: gh:someone/else\nname: other\n")
+    rows = users_module.users([home])
+    assert [row["name"] for row in rows] == ["pkg-x"], rows
+    assert rows[0]["kind"] == "driver" and rows[0]["commit"] == "abc1234"
+    assert users_module.table(rows).startswith("| Part | Kind | What it is | Template |")

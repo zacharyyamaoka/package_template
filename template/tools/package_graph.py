@@ -174,20 +174,22 @@ def consumers(name: str, roots: list[Path], dist: str | None = None) -> list[tup
 
 
 def used_by_list(name: str, roots: list[Path], dist: str | None = None) -> str:
-    """One line of links (README "A · Card"); how each one uses this package is the link's hover title."""
+    """The same table as Built on, inverted: who uses this package, what kind, and what for.
+
+    WHY a table (Zach, 2026-12-11: "please make the Used by section also a table though the same as Built on"): the
+    two sections read as one graph, in and out. "Used for" is the user's own `built_on` `for` when it declares one,
+    else where its pyproject lists this package (a dependency, an extra, a dependency group).
+    """
     rows = consumers(name, roots, dist)
     if not rows:
         return "_No package under the scanned roots depends on this one yet._\n"
-    items = []
+    lines = ["| Part | Kind | Used for |", "|---|---|---|"]
     for other, edge in rows:
         links = other.get("links", {})
         url = links.get("docs") or links.get("github")
-        title = str(edge.get("for") or "").replace('"', "'")
-        if url:
-            items.append(f'[{other["name"]}]({url}' + (f' "{title}"' if title else "") + ")")
-        else:
-            items.append(other["name"] + (f" ({title})" if title else ""))
-    return " · ".join(items) + "\n"
+        use = str(edge.get("for") or "").replace("|", "\\|")
+        lines.append(f"| {link(other['name'], url)} | ours | {use} |")
+    return "\n".join(lines) + "\n"
 
 
 def decisions_list(limit: int = 3) -> str:
