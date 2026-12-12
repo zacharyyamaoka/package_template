@@ -79,3 +79,29 @@ for). A deliberate exception: `[tool.repo-review] ignore = ["PSnnn"]` in the pac
 | PS501–PS502 | pyproject docs group pins the template's; LICENSE is MIT |
 
 `tests/test_package_standard.py`: a fresh package passes, and each departure fails exactly its own check.
+
+### The docs checks (PD)
+
+The PS checks ask "is the machinery there?"; the PD checks ask "is the content written the way Zach wants docs?".
+Each one enforces a preference he stated, and its failure message ends with his words (`Why: …`). They read the docs
+sources, so they take seconds; `--build` adds PD901, a full `mkdocs build --strict`. Only the docs:
+`package-standard --select PD ~/my-package`.
+
+| Id | Checks |
+|---|---|
+| PD101 | no `TODO` placeholder left on a docs page |
+| PD102 | explanation pages are the package's own words, not the template's starter page |
+| PD103 | how-to has at least one guide, one goal per page |
+| PD201 | every explanation, how-to and tutorial page (and the home) leads with a picture: image, video or Mermaid |
+| PD202 | `system.md` and `contract.md` draw the real thing, not the template's placeholder diagram |
+| PD203 | the hero is a real figure, not the "no figure yet" placeholder |
+| PD204–PD205 | every image exists and has alt text; every link between docs pages resolves |
+| PD301–PD302 | gallery examples numbered 01, 02, … with a title + caption; each draws a picture |
+| PD401–PD402 | a `=== "Source"` tab pulls the real lines (`--8<--`), no heading inside a tab; every code block names its language |
+| PD403 | examples use domain names, never meaningless letters or abbreviations (`a`, `b`, `dep`) |
+| PD501 | angles shown in degrees (a value in rad carries its degrees beside it) |
+| PD601 | decision records have their frontmatter and Context, Options, Decision |
+| PD901 | `mkdocs build --strict` passes (with `--build`) |
+
+A fresh package fails exactly PD101, PD102, PD103, PD202 and PD203: its content is not written yet
+(`tests/test_docs_checks.py`, which also breaks each rule once and checks only that rule fails).

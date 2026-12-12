@@ -19,12 +19,14 @@ package-standard = "package_standard.cli:main"
 
 [project.entry-points."repo_review.checks"]
 package_standard = "package_standard.checks:repo_review_checks"
+package_docs = "package_standard.docs_checks:repo_review_checks"
 
 [project.entry-points."repo_review.fixtures"]
 standard = "package_standard.fixtures:standard"
 
 [project.entry-points."repo_review.families"]
 package_standard = "package_standard.checks:repo_review_families"
+package_docs = "package_standard.docs_checks:repo_review_families"
 
 [build-system]
 requires = ["hatchling>=1.25"]
