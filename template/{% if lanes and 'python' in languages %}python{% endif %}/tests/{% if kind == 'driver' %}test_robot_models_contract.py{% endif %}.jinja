@@ -4,7 +4,7 @@ The suite is robot_models' own (``robot_models.interfaces.conformance``); this f
 (Zach, 2026-12-10): every part of a type passes the same checks, so the ruler lives in robot_models and moves there.
 {%- if contract == 'servo' %}
 
-``refused``: every ``ServoSettings`` field is supported, so the suite cannot derive a refusal; the board would clamp a
+``refused``: every ``ServoConfig`` field is supported, so the suite cannot derive a refusal; the board would clamp a
 ``max_effort`` above its table's range silently, and this outside refuses it instead (messages.settings_writes).
 {%- endif %}
 """
@@ -15,12 +15,12 @@ import pytest
 from robot_models.interfaces import {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} as CONTRACT
 from robot_models.interfaces.conformance import Case, NotApplicable, checks
 {%- if contract == 'servo' %}
-from robot_msgs.control import ServoSettings
+from robot_msgs.control import ServoConfig
 
 from {{ module }}.part import ServoPart
 
 CASE = Case("{{ name }} firmware twin", CONTRACT, make=lambda: ServoPart("hinge"),
-            refused=ServoSettings(max_effort=1e6))
+            refused=ServoConfig(max_effort=1e6))
 {%- else %}
 
 from {{ module }}.part import CameraPart

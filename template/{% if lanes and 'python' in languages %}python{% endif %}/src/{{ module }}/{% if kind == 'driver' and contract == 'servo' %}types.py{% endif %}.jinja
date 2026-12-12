@@ -18,7 +18,7 @@ from .conf_table import ConfGet, ConfKey, ConfSet, Fault
 STOPPED, POSITION, FAULT = "stopped", "position", "fault"
 MODES = (STOPPED, POSITION, FAULT)
 
-# WHY these rows: the knobs every servo board has (robot_msgs ServoSettings: effort cap, velocity limit, watchdog) plus
+# WHY these rows: the knobs every servo board has (robot_msgs ServoConfig: effort cap, velocity limit, watchdog) plus
 # its position loop's gains, each clamped to what the board accepts, as moteus' board clamps (driver_moteus conf_table).
 CONF_TABLE: tuple[ConfKey, ...] = (
     ConfKey("kp", 30.0, 0.0, 1000.0, "N.m/rad", "position loop stiffness"),

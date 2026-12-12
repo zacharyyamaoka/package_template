@@ -22,14 +22,14 @@ from typing import Any
 
 from robot_models.interfaces import servo as servo_contract
 from robot_models.interfaces.base import ActuatorBase, wiggle
-from robot_msgs.control import ServoCommand, ServoSettings, ServoState
+from robot_msgs.control import ServoCommand, ServoConfig, ServoState
 
 from . import messages
 from .driver import open_driver
 
 
 class ServoPart(ActuatorBase):
-    settings_type = ServoSettings
+    settings_type = ServoConfig
     command_type = ServoCommand
     UTILITIES = servo_contract.UTILITIES
 
@@ -66,7 +66,7 @@ class ServoPart(ActuatorBase):
         self.driver.advance(self.period_s)
 
     # ---- settings
-    def _settings(self) -> ServoSettings:
+    def _settings(self) -> ServoConfig:
         return messages.to_servo_settings(self._conf())
 
     def _apply(self, changes: dict[str, Any]) -> None:

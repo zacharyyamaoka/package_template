@@ -16,7 +16,7 @@ import numpy as np
 
 from .conf_table import ConfGet, ConfKey, ConfSet, Fault
 
-# WHY these rows: the knobs every camera has (robot_msgs CameraSettings: exposure, gain, frame rate), each with the
+# WHY these rows: the knobs every camera has (robot_msgs CameraConfig: exposure, gain, frame rate), each with the
 # behaviour real cameras show: exposure snaps to the sensor's line-time grid and refuses out of range (as RealSense's
 # option table does, driver_realsense options.py), gain snaps to its step, the frame rate is fixed while streaming.
 CONF_TABLE: tuple[ConfKey, ...] = (
@@ -44,7 +44,7 @@ Command = Capture | Reset | ConfGet | ConfSet
 
 
 @dataclass(frozen=True)
-class CameraConfig:
+class DeviceConfig:
     """What the camera holds now, in its units."""
 
     exposure_us: float
@@ -82,5 +82,5 @@ class Reply:
         return self.fault is None
 
 
-__all__ = ["CONF_TABLE", "REFERENCE_EXPOSURE_US", "CameraConfig", "Capture", "Command", "ConfGet", "ConfSet", "Fault",
+__all__ = ["CONF_TABLE", "REFERENCE_EXPOSURE_US", "DeviceConfig", "Capture", "Command", "ConfGet", "ConfSet", "Fault",
            "Frame", "Reply", "Reset"]

@@ -37,7 +37,7 @@ from robot_msgs.sensor import CameraInfo
 
 from .conf_table import ConfError, ConfGet, ConfSet, Fault, defaults, read, write
 from .model import CameraModel, IdealCameraModel, PatternScene, Scene
-from .types import CONF_TABLE, REFERENCE_EXPOSURE_US, CameraConfig, Capture, Command, Frame, Reply, Reset
+from .types import CONF_TABLE, REFERENCE_EXPOSURE_US, DeviceConfig, Capture, Command, Frame, Reply, Reset
 
 
 @dataclass(frozen=True)
@@ -66,10 +66,10 @@ def initial_state(conf: Mapping[str, float] | None = None) -> FirmwareState:
     return FirmwareState(conf=_frozen(held), stored=_frozen(held))
 
 
-def config(state: FirmwareState) -> CameraConfig:
+def config(state: FirmwareState) -> DeviceConfig:
     """What a read-back reports now."""
 
-    return CameraConfig(exposure_us=state.conf["exposure_us"], gain_db=state.conf["gain_db"],
+    return DeviceConfig(exposure_us=state.conf["exposure_us"], gain_db=state.conf["gain_db"],
                         frame_rate_hz=state.conf["frame_rate_hz"])
 
 
@@ -138,10 +138,10 @@ class FirmwareTwin:
     def camera_info(self) -> CameraInfo:
         return self.model.camera_info()
 
-    def read_back(self) -> CameraConfig:
+    def read_back(self) -> DeviceConfig:
         return config(self.state)
 
-    def apply(self, wanted: CameraConfig) -> None:
+    def apply(self, wanted: DeviceConfig) -> None:
         """Push every changed option. A refused one raises ConfError and nothing is changed (all are checked first)."""
 
         current = config(self.state)

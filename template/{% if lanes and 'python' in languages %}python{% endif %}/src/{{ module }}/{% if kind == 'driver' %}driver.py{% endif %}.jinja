@@ -13,7 +13,7 @@
     camera = open_driver("firmware_twin")          # or open_driver("real", ...)
     camera.conf_set("exposure_us", 2003)           # 2000.0: the camera snaps to its grid, on both backends
     frame = camera.capture()                       # Frame: rgb, depth_m, stamp_s, exposure_us, gain_db
-    camera.read_back()                             # CameraConfig: what the camera holds now
+    camera.read_back()                             # DeviceConfig: what the camera holds now
 {%- endif %}
 
 WHY one API with two backends (Zach, 2026-12-10: every driver has "the real thing and a simulated version that behaves

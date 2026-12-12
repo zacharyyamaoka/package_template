@@ -13,7 +13,8 @@ requires-python = ">=3.12"
 # (DeviceAddress for discovery, the part's messages) and robot_models' outside, conformance suite and models (the
 # firmware twin's physics plug). WHY not like_keras: a like_keras component wraps this driver's part (rung D3); the
 # driver never imports it.
-dependencies = ["numpy>=1.26", "robot-msgs>=0.29.0", "robot-models-lib>=0.5.0"]
+# WHY robot-msgs >= 0.37.0: the settings messages are CameraConfig / ServoConfig (Settings -> Config, 0.37.0).
+dependencies = ["numpy>=1.26", "robot-msgs>=0.37.0", "robot-models-lib>=0.5.0"]
 
 [project.optional-dependencies]
 # WHY the vendor SDK only here, pinned (robotparts PEP 0008 §3): a vendor update is a version bump plus the

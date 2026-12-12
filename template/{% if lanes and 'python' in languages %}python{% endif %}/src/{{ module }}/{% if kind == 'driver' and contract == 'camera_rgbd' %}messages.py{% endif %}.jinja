@@ -2,8 +2,8 @@
 
     from {{ module }} import messages
     messages.to_rgbd_frame(frame)                         # robot_msgs RgbdFrame: rgb8 colour + 32FC1 depth (m)
-    messages.to_camera_settings(config)                   # robot_msgs CameraSettings (SI)
-    messages.from_camera_settings(settings, config)       # CameraConfig: config with the set fields replaced
+    messages.to_camera_settings(config)                   # robot_msgs CameraConfig (SI)
+    messages.from_camera_settings(settings, config)       # DeviceConfig: config with the set fields replaced
 
 WHY robot_msgs at the edge (Zach, 2026-12-10: "Use robot_msgs / robot_models types where a contract already defines
 them"): every camera looks the same from outside (robot_models' ``CAMERA_RGBD``); this driver's own types
@@ -11,7 +11,7 @@ them"): every camera looks the same from outside (robot_models' ``CAMERA_RGBD``)
 (tests/test_messages.py).
 
 Units at the edge: robot_msgs is SI, so ``exposure_time`` (s) = ``exposure_us`` x 1e-6; gain is dB on both sides. A
-CameraSettings field this camera has no option for (white balance, gamma, focus, the auto loops) is refused, never
+CameraConfig field this camera has no option for (white balance, gamma, focus, the auto loops) is refused, never
 dropped.
 """
 
@@ -20,24 +20,24 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from robot_msgs.sensor import CameraSettings, Image, RgbdFrame
+from robot_msgs.sensor import CameraConfig, Image, RgbdFrame
 from robot_msgs.std import Header
 
-from .types import CameraConfig, Frame
+from .types import DeviceConfig, Frame
 
 SETTINGS_FIELDS = ("exposure_time", "gain", "frame_rate")
-"""The CameraSettings fields this camera has; every other one is unsupported (None in a read)."""
+"""The CameraConfig fields this camera has; every other one is unsupported (None in a read)."""
 
 
-def to_camera_settings(config: CameraConfig, *, stamp: float = 0.0, frame_id: str = "") -> CameraSettings:
-    """``CameraConfig`` -> robot_msgs ``CameraSettings`` (SI)."""
+def to_camera_settings(config: DeviceConfig, *, stamp: float = 0.0, frame_id: str = "") -> CameraConfig:
+    """``DeviceConfig`` -> robot_msgs ``CameraConfig`` (SI)."""
 
-    return CameraSettings(exposure_time=config.exposure_us * 1e-6, gain=float(config.gain_db),
+    return CameraConfig(exposure_time=config.exposure_us * 1e-6, gain=float(config.gain_db),
                           frame_rate=float(config.frame_rate_hz), header=Header(stamp=stamp, frame_id=frame_id))
 
 
-def from_camera_settings(settings: CameraSettings, base: CameraConfig) -> CameraConfig:
-    """robot_msgs ``CameraSettings`` -> ``CameraConfig``: ``base`` with every field the settings set replaced.
+def from_camera_settings(settings: CameraConfig, base: DeviceConfig) -> DeviceConfig:
+    """robot_msgs ``CameraConfig`` -> ``DeviceConfig``: ``base`` with every field the settings set replaced.
     Raises ValueError on a field this camera has no option for."""
 
     unsupported = sorted(name for name in ("white_balance", "gamma", "auto_exposure", "auto_white_balance", "focus")

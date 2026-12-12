@@ -3,7 +3,7 @@
     from {{ module }} import messages
     state = messages.to_servo_state("hinge", feedback, seq=1, stamp=0.01)     # robot_msgs ServoState
     native = messages.to_native_command(servo_command)                         # Position | Stop
-    settings = messages.to_servo_settings(conf)                                # robot_msgs ServoSettings
+    settings = messages.to_servo_settings(conf)                                # robot_msgs ServoConfig
 
 WHY robot_msgs at the edge (Zach, 2026-12-10: "Use robot_msgs / robot_models types where a contract already defines
 them"): every servo looks the same from outside (robot_models' ``SERVO``); this driver's own types (``types.py``) stay
@@ -14,7 +14,7 @@ The shapes that do not line up, written down rather than guessed:
 - ``ServoCommand`` -> ``Position``: position, velocity and max_effort as they are (SI). ``stiffness``, ``damping`` and
   ``feedforward_effort`` are refused: this board's gains are its conf (``kp``, ``kd``), not per command. Mode ``stop``
   is ``Stop``; ``brake`` is refused (not in this board's command set). A NaN position in position mode is refused.
-- ``ServoSettings``: ``max_effort`` <-> conf ``max_torque``, ``max_velocity`` <-> ``max_velocity``,
+- ``ServoConfig``: ``max_effort`` <-> conf ``max_torque``, ``max_velocity`` <-> ``max_velocity``,
   ``watchdog_timeout`` <-> ``watchdog_s``. The board clamps an out-of-range write silently; the contract needs a
   configure to read back as set, so ``settings_writes`` refuses what the board would clamp, before anything is sent.
 - The fault: ``ServoState.fault`` is the int in ``types.FAULT_CODES``; the code and message ride in ``header.meta``.
@@ -27,7 +27,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
-from robot_msgs.control import ServoCommand, ServoSettings, ServoState
+from robot_msgs.control import ServoCommand, ServoConfig, ServoState
 from robot_msgs.std import Header
 
 from .conf_table import Fault, write
@@ -35,7 +35,7 @@ from .types import CONF_TABLE, FAULT_CODES, STOPPED, Feedback, Position, Stop
 
 SETTINGS_KEYS: dict[str, str] = {"max_effort": "max_torque", "max_velocity": "max_velocity",
                                  "watchdog_timeout": "watchdog_s"}
-"""robot_msgs ServoSettings field -> this board's conf key."""
+"""robot_msgs ServoConfig field -> this board's conf key."""
 UNKNOWN_FAULT = 255  # a fault the table does not name still reads as a fault, never as 0
 
 
@@ -96,14 +96,14 @@ def to_servo_command(command: Position | Stop, name: str) -> ServoCommand:
                         velocity=np.array([command.velocity_rad_s]), max_effort=max_effort)
 
 
-def to_servo_settings(conf: Mapping[str, float]) -> ServoSettings:
-    """The board's conf as robot_msgs ``ServoSettings`` (SI)."""
+def to_servo_settings(conf: Mapping[str, float]) -> ServoConfig:
+    """The board's conf as robot_msgs ``ServoConfig`` (SI)."""
 
-    return ServoSettings(**{field: float(conf[key]) for field, key in SETTINGS_KEYS.items()})
+    return ServoConfig(**{field: float(conf[key]) for field, key in SETTINGS_KEYS.items()})
 
 
 def settings_writes(changes: Mapping[str, Any], conf: Mapping[str, float]) -> dict[str, float]:
-    """The conf writes for a configure's ``changes`` (ServoSettings field -> value). Raises ValueError, before anything
+    """The conf writes for a configure's ``changes`` (ServoConfig field -> value). Raises ValueError, before anything
     is written, on a field this board lacks or a value it would refuse, clamp or snap."""
 
     writes: dict[str, float] = {}
@@ -121,7 +121,7 @@ def settings_writes(changes: Mapping[str, Any], conf: Mapping[str, float]) -> di
 
 
 def settings_from_writes(writes: Mapping[str, float]) -> dict[str, float]:
-    """``settings_writes``' conf keys back to ServoSettings field names."""
+    """``settings_writes``' conf keys back to ServoConfig field names."""
 
     fields = {key: field for field, key in SETTINGS_KEYS.items()}
     return {fields[key]: value for key, value in writes.items()}

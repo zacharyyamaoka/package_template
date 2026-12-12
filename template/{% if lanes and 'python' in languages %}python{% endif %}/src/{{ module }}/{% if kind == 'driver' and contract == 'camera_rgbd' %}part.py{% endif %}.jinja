@@ -3,7 +3,7 @@
     from {{ module }}.part import CameraPart
     camera = CameraPart("front")                                 # the firmware twin over robot_models' IdealCamera
     camera.read()                                                # robot_msgs RgbdFrame
-    camera.configure(CameraSettings(exposure_time=0.002))        # CameraSettings read back
+    camera.configure(CameraConfig(exposure_time=0.002))        # CameraConfig read back
     camera.camera_info()                                         # robot_msgs CameraInfo
 
 WHY a part outside (Zach, Daily Note 2026-11-29: "all cameras should look the same from the outside"): this is what
@@ -23,7 +23,7 @@ from typing import Any
 
 from robot_models.interfaces import camera as camera_contract
 from robot_models.interfaces.base import PartBase
-from robot_msgs.sensor import CameraInfo, CameraSettings, RgbdFrame
+from robot_msgs.sensor import CameraInfo, CameraConfig, RgbdFrame
 
 from . import messages
 from .conf_table import write
@@ -32,7 +32,7 @@ from .types import CONF_TABLE
 
 
 class CameraPart(PartBase):
-    settings_type = CameraSettings
+    settings_type = CameraConfig
     kind = "rgbd"
     UTILITIES = camera_contract.UTILITIES
 
@@ -58,13 +58,13 @@ class CameraPart(PartBase):
         return self.driver.camera_info()
 
     # ---- settings
-    def _settings(self) -> CameraSettings:
+    def _settings(self) -> CameraConfig:
         return messages.to_camera_settings(self.driver.read_back(), frame_id=self.name)
 
     def _apply(self, changes: dict[str, Any]) -> None:
         current = self.driver.read_back()
         try:
-            wanted = messages.from_camera_settings(CameraSettings(**changes), current)
+            wanted = messages.from_camera_settings(CameraConfig(**changes), current)
         except ValueError as error:
             raise ValueError(f"{self.name!r}: {error}") from None
         for item in fields(wanted):
