@@ -18,7 +18,7 @@ The shape (each piece is in all three real drivers):
 - replay.py: replay a recorded real session on the twin; every accept / reject / clamp must match (rung D2)
 - diagnostics.py + robotdx/<module>.toml: the RobotDx plugin (describe / diagnose / act)
 - examples/00_vendor_only.py: the vendor SDK alone, none of our code (rung D0)
-- README "## Success ladder": D0 vendor only, D1 our driver, D2 firmware twin, D3 like_keras component, D4 RobotDx
+- docs/explanation/ladder.md "# Success ladder" (README until 2026-12-11): D0 vendor only, D1 our driver, D2 firmware twin, D3 like_keras component, D4 RobotDx
 
     uv run --with copier --with pytest pytest -q tests/test_driver_kind.py
 """
@@ -66,9 +66,9 @@ def test_driver_kind_renders_the_shared_shape_and_passes_its_contract(tmp_path, 
     assert (package / "examples" / "00_vendor_only.py").is_file(), "rung D0: the vendor SDK alone"
     assert (package / "robotdx" / f"{module}.toml").is_file(), "the RobotDx plugin declaration ships in the package"
 
-    readme = (package / "README.md").read_text(encoding="utf-8")
-    ladder = readme.split("## Success ladder", 1)
-    assert len(ladder) == 2, "the README carries the success ladder"
+    # Moved from the README to docs (Zach, 2026-12-11: "most of the stuff should be in the documentation").
+    ladder = (package / "docs" / "explanation" / "ladder.md").read_text(encoding="utf-8").split("# Success ladder", 1)
+    assert len(ladder) == 2, "the docs carry the success ladder"
     for rung in RUNGS:
         assert re.search(rf"^\|\s*{rung}\b", ladder[1], re.M), f"ladder row {rung}"
     # WHY (Zach, 2026-12-10): rung 2+ are the same tests for every part of a type; the generated package runs robot_models'
@@ -103,3 +103,4 @@ def test_library_kind_is_unchanged(tmp_path):
     assert not (package / "src" / "plain_lib" / "firmware_twin.py").exists()
     assert not (package / "robotdx").exists()
     assert "## Success ladder" not in (package / "README.md").read_text(encoding="utf-8")
+    assert not (package / "docs" / "explanation" / "ladder.md").exists()

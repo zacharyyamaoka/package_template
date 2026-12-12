@@ -1,30 +1,30 @@
 # {{ name }}
 
-<!-- WHY this README is light (Zach, 2026-12-10): it is the repo's map of content — what it is, how to start, where
-everything else lives. Its links go to the published docs pages, so they work on GitHub and on the docs home
-alike. The depth lives in docs/ (single source of truth); the docs home includes the marked sections
-below verbatim (pymdownx.snippets), so they are written once. Headings are the package standard: keep them. -->
+<!-- WHY a card (Zach, 2026-12-11: "really slim it down... most of the stuff should be in the documentation"; picked
+proposal "A · Card"): the README is the cover page — hero, what it is, quick start, built on, used by. Everything else
+(scope, docs map, decisions{{ ', success ladder' if kind == 'driver' else '' }}) lives in docs/. The hero is the first gallery example's first figure,
+copied to docs/assets/hero.png on every docs build (tools/mkdocs_hooks/hero.py). The docs home includes the marked
+sections verbatim (pymdownx.snippets), so they are written once. Headings are the package standard: keep them. -->
+
+![{{ name }}: the first gallery example's result](docs/assets/hero.png)
 
 <!-- --8<-- [start:overview] -->
 **{{ one_line }}**
+{%- if summary %}
 
 {{ summary }}
+{%- endif %}
 
-📖 **[Docs](https://{{ owner }}.github.io/{{ name }}/)** · [Gallery](https://{{ owner }}.github.io/{{ name }}/gallery/) · [Contract](https://{{ owner }}.github.io/{{ name }}/explanation/contract/) · [Decisions](https://{{ owner }}.github.io/{{ name }}/peps/)
+📖 **[Docs](https://{{ owner }}.github.io/{{ name }}/)** · [Gallery](https://{{ owner }}.github.io/{{ name }}/gallery/) · [API](https://{{ owner }}.github.io/{{ name }}/reference/) · [Decisions](https://{{ owner }}.github.io/{{ name }}/peps/)
 <!-- --8<-- [end:overview] -->
-
-## Install
-
-<!-- --8<-- [start:install] -->
-```bash
-pip install "{{ name }} @ git+https://github.com/{{ owner }}/{{ name }}{{ '#subdirectory=python' if lanes else '' }}"
-```
-<!-- --8<-- [end:install] -->
 
 ## Quick start
 
 <!-- --8<-- [start:quickstart] -->
-{%- if kind == 'driver' and contract == 'servo' %}
+```bash
+pip install "{{ name }} @ git+https://github.com/{{ owner }}/{{ name }}{{ '#subdirectory=python' if lanes else '' }}"
+```
+{% if kind == 'driver' and contract == 'servo' %}
 No hardware and no vendor SDK needed: the firmware twin runs the board's own loop over robot_models' joint model.
 
 ```python
@@ -58,69 +58,6 @@ print({{ module }}.hello("world"))
 {%- endif %}
 <!-- --8<-- [end:quickstart] -->
 
-## Scope
-
-<!-- --8<-- [start:scope] -->
-**In scope:**
-{%- if kind == 'driver' %}
-
-- One {{ 'servo' if contract == 'servo' else 'RGBD camera' }} driver: discover it, talk to it through its vendor SDK, and a firmware twin that answers as
-  it does (accept / reject / clamp); robot_models' {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} outside over either; its RobotDx plugin.
-
-**Out of scope, and where to look instead:**
-
-- Physics: robot_models' models ({{ '`RigidJointModel`' if contract == 'servo' else '`IdealCamera`' }}), plugged in as `model=`{{ ' / `scene=`' if contract == 'camera_rgbd' else '' }}.
-- The running component and transport: like_keras wraps `part.py` (rung D3); this package never imports it.
-{%- else %}
-
-- TODO: the one job, in a line or two.
-
-**Out of scope, and where to look instead:**
-
-- TODO: what callers do themselves, with a link to the package that does it.
-{%- endif %}
-<!-- --8<-- [end:scope] -->
-
-{% if kind == 'driver' -%}
-## Success ladder
-
-<!-- --8<-- [start:ladder] -->
-Each rung's oracle is never this package's own code. Order from Zach's daily note, 2026-12-10 ("So we build this first
-as robotdx builds ontop of that").
-
-| Rung | What passes | Oracle | Status |
-|---|---|---|---|
-| D0 vendor only | `examples/00_vendor_only.py`: the vendor SDK alone, none of our code | the device, through its SDK | not started |
-| D1 our driver | the real backend reads what the vendor tool reads; robot_msgs <-> driver types and back, exactly (`tests/test_messages.py`) | the vendor tool; robot_msgs types | not started on hardware; the pure round trips are green |
-| D2 firmware twin | replay a recorded real session (`replay.py`): every accept / reject / clamp identical | the real device's recorded replies | not started: no real recording yet. The harness is green on an example session written from the table (`tests/data/conf_session.jsonl`), and robot_models' conformance suite passes on the twin (`tests/test_robot_models_contract.py`) |
-| D3 like_keras component | like_keras wraps `part.py` and passes its component gates | like_keras | not started |
-| D4 RobotDx | plug it in and every tab fills (State, Config, Log, Utilities) | the RobotDx page | not started: `robotdx/{{ module }}.toml` declared but disabled; `describe` / `diagnose` tested passively |
-<!-- --8<-- [end:ladder] -->
-
-**Left:** the real backend (`real.py` is TODO over the vendor SDK); the device's real conf table and USB ids
-(`types.py`, `discovery.py`); a real recorded session for D2; the dora wrapper, gateway and CLI (not in this
-template); the RobotDx actions (the vendor's debugging window).
-
-{% endif -%}
-## Docs
-
-<!-- --8<-- [start:docs-map] -->
-| | |
-|---|---|
-| [Tutorial](https://{{ owner }}.github.io/{{ name }}/tutorial/) | learn it by doing, simple → complex (the gallery, in order) |
-| [How-to](https://{{ owner }}.github.io/{{ name }}/how-to/) | recipes for one goal each |
-| [Reference](https://{{ owner }}.github.io/{{ name }}/reference/) | the API, generated from the code |
-| [Explanation](https://{{ owner }}.github.io/{{ name }}/explanation/) | why: the [contract](https://{{ owner }}.github.io/{{ name }}/explanation/contract/), the [decisions](https://{{ owner }}.github.io/{{ name }}/peps/) |
-<!-- --8<-- [end:docs-map] -->
-
-## Decisions
-
-One record per real decision, in [`docs/peps/`](docs/peps/) (newest first; all of them on the
-[docs site](https://{{ owner }}.github.io/{{ name }}/peps/)).
-
-<!-- package-graph:decisions — generated from docs/peps frontmatter by tools/package_graph.py -->
-<!-- /package-graph:decisions -->
-
 ## Built on
 
 <!-- --8<-- [start:built-on] -->
@@ -131,10 +68,8 @@ One record per real decision, in [`docs/peps/`](docs/peps/) (newest first; all o
 ## Used by
 
 <!-- --8<-- [start:used-by] -->
-<!-- package-graph:used-by — generated from the other packages' built_on by tools/package_graph.py; never hand-edit -->
+<!-- package-graph:used-by — generated from the other packages' built_on and pyproject dependencies by tools/package_graph.py; never hand-edit -->
 <!-- /package-graph:used-by -->
 <!-- --8<-- [end:used-by] -->
-
-## License
 
 MIT

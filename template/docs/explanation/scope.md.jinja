@@ -1,0 +1,25 @@
+# Scope
+
+What this package does, and what it leaves to others. Moved here from the README (Zach, 2026-12-11: "really slim it
+down... most of the stuff should be in the documentation"); the docs home includes the marked section.
+
+<!-- --8<-- [start:scope] -->
+**In scope:**
+{%- if kind == 'driver' %}
+
+- One {{ 'servo' if contract == 'servo' else 'RGBD camera' }} driver: discover it, talk to it through its vendor SDK, and a firmware twin that answers as
+  it does (accept / reject / clamp); robot_models' {{ 'SERVO' if contract == 'servo' else 'CAMERA_RGBD' }} outside over either; its RobotDx plugin.
+
+**Out of scope, and where to look instead:**
+
+- Physics: robot_models' models ({{ '`RigidJointModel`' if contract == 'servo' else '`IdealCamera`' }}), plugged in as `model=`{{ ' / `scene=`' if contract == 'camera_rgbd' else '' }}.
+- The running component and transport: like_keras wraps `part.py` (rung D3); this package never imports it.
+{%- else %}
+
+- TODO: the one job, in a line or two.
+
+**Out of scope, and where to look instead:**
+
+- TODO: what callers do themselves, with a link to the package that does it.
+{%- endif %}
+<!-- --8<-- [end:scope] -->

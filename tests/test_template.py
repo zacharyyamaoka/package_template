@@ -59,7 +59,8 @@ def test_generated_packages_pass_their_own_checks(tmp_path):
             assert lint.returncode == 0, lint.stdout + lint.stderr
         site = (package / "site" / "peps" / "index.html").read_text(encoding="utf-8")
         assert "0001" in site and "follows the package standard" in site, "the Decisions page lists the records"
-    assert "0001 · pkg-a follows the package standard" in (first / "README.md").read_text(encoding="utf-8")
+    # WHY (Zach, 2026-12-11, "A · Card"): decisions live in docs/peps and the README links there; no list in the README.
+    assert "## Decisions" not in (first / "README.md").read_text(encoding="utf-8")
     for package, module in ((first, "pkg_a"), (second, "pkg_b")):
         site = package / "site"
         model = (site / "explanation" / "domain-model" / "index.html").read_text(encoding="utf-8")
@@ -69,6 +70,12 @@ def test_generated_packages_pass_their_own_checks(tmp_path):
         assert "language-python" in model or 'class="highlight"' in model, "the Python stubs are syntax-highlighted"
         home = (site / "index.html").read_text(encoding="utf-8")
         assert 'class="hero"' in home and 'class="mermaid"' in home, "the home page leads with a picture (system diagram)"
+        for moved in ("In scope:", "Where to go next", "Quick start", "Built on", "Used by"):
+            assert moved in home, f"the docs home carries {moved!r} (the README is only the cover)"
+        hero = package / "docs" / "assets" / "hero.png"
+        figure = package / "docs" / "gallery" / "images" / f"mkd_glr_plot_01_basics_001.png"
+        assert hero.read_bytes() == figure.read_bytes(), "the docs build makes the first gallery figure the README hero"
+        assert (site / "assets" / "hero.png").exists()
         assert "panzoom-box" in home, "diagrams and images can be opened full screen and zoomed"
         assert "stylesheets/extra.css" in home and (site / "stylesheets" / "extra.css").exists()
         assert "--md-code-bg-color" in (site / "stylesheets" / "extra.css").read_text(encoding="utf-8"), \
@@ -100,3 +107,81 @@ def test_graph_check_goes_red_when_built_on_drifts(tmp_path):
     with (package / "package.toml").open("a", encoding="utf-8") as manifest:
         manifest.write('\n[[built_on]]\nname = "numpy"\nkind = "stock"\nfor = "arrays"\n')
     assert run(package, "python3", "tools/package_graph.py", "--check").returncode == 1
+
+
+def readme_blocks(readme: str) -> list[str]:
+    """The README's visible top-level blocks, in order (HTML comments and blank lines dropped)."""
+    visible = re.sub(r"<!--.*?-->", "", readme, flags=re.S)
+    return [block.strip() for block in re.split(r"\n\s*\n", visible) if block.strip()]
+
+
+def test_readme_is_a_card(tmp_path):
+    """README = cover page: title, hero, summary, links, Quick start, Built on, Used by, MIT. Nothing else.
+
+    WHY (Zach, 2026-12-11: "really slim it down... most of the stuff should be in the documentation"; picked proposal
+    "A · Card", reports/readme-proposals/A-card.md).
+    """
+    package = render(tmp_path, "pkg-r", '["python"]')
+    readme = (package / "README.md").read_text(encoding="utf-8")
+    assert re.findall(r"^## (.+)$", readme, re.M) == ["Quick start", "Built on", "Used by"]
+    blocks = readme_blocks(readme)
+    assert blocks[0] == "# pkg-r"
+    assert re.fullmatch(r"!\[[^\]]+\]\(docs/assets/hero\.png\)", blocks[1]), "the hero image comes right after the title"
+    assert blocks[2].startswith("**pkg-r: text in → text out**"), "then the bold one-line summary"
+    assert all(word in blocks[3] for word in ("[Docs]", "[Gallery]", "[API]", "[Decisions]")), "then the links row"
+    assert blocks[-1] == "MIT"
+    assert readme.count("pip install") == 1
+    assert len(readme.splitlines()) < 60, f"the default README is {len(readme.splitlines())} lines; keep it a card"
+    assert (package / "docs" / "assets" / "hero.png").stat().st_size > 1000, "a new package ships the placeholder hero"
+    assert "In scope:" in (package / "docs" / "explanation" / "scope.md").read_text(encoding="utf-8")
+
+
+def fake_repo(folder: Path, name: str, *, pyproject: str | None = None, package_toml: str | None = None) -> Path:
+    folder.mkdir(parents=True)
+    if pyproject is not None:
+        (folder / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    if package_toml is not None:
+        (folder / "package.toml").write_text(package_toml, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(folder)], check=True)
+    subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                    "--allow-empty", "-m", "init"], check=True)
+    return folder
+
+
+def test_used_by_counts_pyproject_dependents_once_each(tmp_path):
+    """Used by = package.toml built_on edges AND pyproject dependencies / extras / groups, names normalized, one row
+    per repo (worktrees and lanes collapse).
+
+    WHY (2026-12-11): robot_diagnostics' README said "no package uses this" while ~10 repos depended on it in their
+    pyproject.toml only.
+    """
+    roots = tmp_path / "home"
+    target = fake_repo(roots / "pkg_d", "pkg-d", pyproject='[project]\nname = "Pkg_D"\nversion = "0"\n',
+                       package_toml='schema = "package/1"\nname = "pkg-d"\none_line = "d"\n')
+    (target / "tools").mkdir()
+    (target / "tools" / "package_graph.py").write_bytes((TEMPLATE / "template" / "tools" / "package_graph.py").read_bytes())
+    (target / "README.md").write_text("# pkg-d\n\nd\n\n## Built on\n\n<!-- package-graph:built-on -->\n<!-- /package-graph:built-on -->\n\n"
+                                      "## Used by\n\n<!-- package-graph:used-by -->\n<!-- /package-graph:used-by -->\n", encoding="utf-8")
+    fake_repo(roots / "runtime-user", "", pyproject='[project]\nname = "runtime-user"\ndependencies = ["pkg.d[viz]>=0.1; python_version>\'3.10\'"]\n')
+    fake_repo(roots / "extra_user", "", pyproject='[project]\nname = "extra-user"\n[project.optional-dependencies]\nanalysis = ["PKG-D"]\n')
+    lanes = fake_repo(roots / "lanes-user", "", pyproject='[project]\nname = "lanes-user"\n')
+    (lanes / "python").mkdir()
+    (lanes / "python" / "pyproject.toml").write_text('[project]\nname = "lanes-user"\n[dependency-groups]\ndev = ["pkg_d", {include-group = "x"}]\n')
+    (lanes / "pyproject.toml").unlink()
+    fake_repo(roots / "toml-user", "", package_toml='schema = "package/1"\nname = "toml-user"\none_line = "t"\n'
+              '[[built_on]]\nname = "pkg-d"\nfor = "the checks"\n')
+    fake_repo(roots / "near-miss", "", pyproject='[project]\nname = "near-miss"\ndependencies = ["pkg-dx", "not-pkg-d"]\n')
+    # A lane of runtime-user (`<repo>-<suffix>`, its git common dir is runtime-user's) is the same user, listed once.
+    subprocess.run(["git", "-C", str(roots / "runtime-user"), "worktree", "add", "-q", str(roots / "runtime-user-lane")], check=True)
+    (roots / "runtime-user-lane" / "pyproject.toml").write_text((roots / "runtime-user" / "pyproject.toml").read_text())
+    # A lane of this very package is not a user of it.
+    subprocess.run(["git", "-C", str(target), "worktree", "add", "-q", str(roots / "pkg_d-fix")], check=True)
+    (roots / "pkg_d-fix" / "pyproject.toml").write_text('[project]\nname = "pkg-d-fix"\ndependencies = ["pkg-d"]\n')
+
+    assert run(target, "python3", "tools/package_graph.py", "--write", "--roots", str(roots)).returncode == 0
+    used_by = (target / "README.md").read_text(encoding="utf-8").split("## Used by")[1]
+    for user, how in (("runtime-user", "dependency"), ("extra-user", "`analysis` extra"), ("lanes-user", "`dev` group"),
+                      ("toml-user", "the checks")):
+        assert used_by.count(user) == 1, f"{user} listed exactly once:\n{used_by}"
+        assert how in used_by, f"{user}: {how!r}"
+    assert "near-miss" not in used_by and "pkg-d-fix" not in used_by and "lane" not in used_by.replace("lanes-user", "")
