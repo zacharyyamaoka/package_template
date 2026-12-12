@@ -40,6 +40,18 @@ def github_url(folder: Path) -> str | None:
     return f"https://github.com/{match.group(1)}" if match else None
 
 
+def landed(folder: Path, name: str) -> str | None:
+    """A file as landed on origin/main (what the package has registered), else the checkout's copy.
+
+    WHY (2026-12-11): main checkouts lag their origin (peers' dirty trees are never pulled for them), so reading the
+    working tree listed migrated packages at their old template version and old links."""
+    text = git(folder, "show", f"origin/main:{name}")
+    if text is not None:
+        return text + "\n"
+    path = folder / name
+    return path.read_text(encoding="utf-8") if path.is_file() else None
+
+
 def users(roots: list[Path]) -> list[dict]:
     """One entry per repo (worktrees, lanes and second clones of one GitHub repo collapse; the main checkout wins)."""
     folders: set[Path] = set()
@@ -55,22 +67,24 @@ def users(roots: list[Path]) -> list[dict]:
             continue
         answers = {}
         for path in sorted(folder.glob(".copier-answers*.yml")):
-            candidate = answers_of(path.read_text(encoding="utf-8"))
+            candidate = answers_of(landed(folder, path.name) or path.read_text(encoding="utf-8"))
             if "package_template" in candidate.get("_src_path", ""):
                 answers = candidate
                 break
         if not answers:
             continue
         package = {}
-        if (folder / "package.toml").is_file():
+        manifest = landed(folder, "package.toml")
+        if manifest:
             try:
-                package = tomllib.loads((folder / "package.toml").read_text(encoding="utf-8"))
+                package = tomllib.loads(manifest)
             except tomllib.TOMLDecodeError:
                 package = {}
         github = github_url(folder)
         key = github or git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir") or str(folder)
-        main = (folder / ".git").is_dir() and git(folder, "branch", "--show-current") in ("main", "master")
-        if key in found and not (main and not found[key]["main"]):
+        # Two clones of one GitHub repo (~/x and ~/bam_ws/src/core/x): the one whose origin/main is newest wins.
+        main = int(git(folder, "log", "-1", "--format=%ct", "origin/main") or 0)
+        if key in found and found[key]["main"] >= main:
             continue
         links = package.get("links", {})
         found[key] = {
